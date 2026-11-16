@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getStadium } from '../dist/stadiums.js';
 import {
-  advanceSeason, advanceFreeAgency, FREE_AGENCY_ROUNDS, BASE_TEAMS, CAP_LIMIT, CITIES, EXPANSION_TEAMS, bobovMatchTeam, createFranchise, draftExpansionPlayer, draftPlayer,
+  advanceSeason, advanceFreeAgency, FREE_AGENCY_ROUNDS, BASE_TEAMS, CAP_LIMIT, CITIES, COMMUNITY_TEAMS, EXPANSION_TEAMS, bobovMatchTeam, communityMatchTeams, createFranchise, draftExpansionPlayer, draftPlayer,
   getIncomingTradeOffers, acceptIncomingTradeOffer, declineIncomingTradeOffer, startFantasyDraft, draftFantasyPlayer, fantasyDraftBoard, finishFantasyDraft,
   exportFranchise, extendContract, finishDraft, finishExpansionDraft, franchiseTag, getDraftProspects, getExpansionPool, getNextGame,
   freeAgentSigningOptions, getRivalry, getUserTeam, importFranchise, loadFranchise, matchTeam, moveToPracticeSquad, promotePlayer,
@@ -89,7 +89,7 @@ for (const cityId of [null, 'jerusalem', 'bobov']) {
         const teamsInBothWaves = franchise.teams.filter(({ division }) => division.endsWith('5')).map(({ id }) => id)
           .concat(franchise.expansion.pending);
         assert.equal(new Set(teamsInBothWaves).size, 8);
-        assert.equal(teamsInBothWaves.filter(id => CITIES.some(city => city.id === id)).length, 7);
+        assert(teamsInBothWaves.every(id => EXPANSION_TEAMS.some(team => team.id === id)));
       }
       assert(franchise.teams.filter(({ conference }) => conference === 'A').length === 18);
       assert(franchise.teams.filter(({ conference }) => conference === 'B').length === 18);
@@ -207,7 +207,7 @@ for (const cityId of [null, 'jerusalem', 'bobov']) {
 }
 
 test('Bobov fields a complete exhibition team of distinctly named fictional players', () => {
-  assert.equal(EXPANSION_TEAMS.length, CITIES.length + 1);
+  assert.equal(EXPANSION_TEAMS.length, CITIES.length + COMMUNITY_TEAMS.length);
   assert.ok(EXPANSION_TEAMS.some(team => team.id === 'bobov'));
   const team = bobovMatchTeam('exhibition-test');
   assert.equal(team.id, 'bobov');
@@ -222,6 +222,24 @@ test('Bobov fields a complete exhibition team of distinctly named fictional play
   assert.equal(venue.roof, 'dome');
   assert.deepEqual(team, bobovMatchTeam('exhibition-test'));
   assert.notDeepEqual(team.players.map(player => player.name), bobovMatchTeam('other lineup').players.map(player => player.name));
+});
+
+test('Breslov and Hilltop Youth are playable, stadium-specific community teams', () => {
+  assert.deepEqual(COMMUNITY_TEAMS.map(team => team.id), ['bobov', 'breslov', 'hilltop-youth']);
+  const teams = communityMatchTeams('community-test');
+  assert.deepEqual(teams.map(team => team.id), COMMUNITY_TEAMS.map(team => team.id));
+  assert(teams.every(team => team.players.length === 53));
+  for (const [id, venueId, venueName] of [
+    ['breslov', 'breslov', 'Uman Celebration Grounds'],
+    ['hilltop-youth', 'hilltop-youth', 'Judean Ridge Field'],
+  ]) {
+    const franchise = createFranchise({ cityId: id, seed: 'community expansion test' });
+    const club = getUserTeam(franchise);
+    assert.equal(club.id, id);
+    assert.equal(franchise.phase, 'expansion-setup');
+    assert.equal(getStadium(club).id, venueId);
+    assert.equal(getStadium(club).name, venueName);
+  }
 });
 
 test('the seeded rival excludes the user city and is drawn from all seven remaining locations', () => {

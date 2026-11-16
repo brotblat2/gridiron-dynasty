@@ -11,7 +11,7 @@ import {playActionInProgress} from './sim.js';
 import {applyHistoricalRoster, parseHistoricalStats, rateHistoricalPlayers} from './historical-ratings.js';
 import {fetchCurrentRoster, fetchLineRatings} from './current-roster.js';
 import {needsLineRating, upgradeLineRatings} from './line-ratings.js';
-import {bobovMatchTeam, createFranchise, loadFranchise, matchTeam, recordGame, saveFranchise, startFantasyDraft} from './franchise.js';
+import {communityMatchTeams, createFranchise, loadFranchise, matchTeam, recordGame, saveFranchise, startFantasyDraft} from './franchise.js';
 import {createMatch, stepMatch, selectPlay, setAudible, setHotRoute, flipPlay, useTimeout, setMyPlayerControl, setMatchDifficulty, isCpuKick, isMyPlayerOnSideline, advanceMyPlayerSideline, HOT_ROUTES, other} from './match.js';
 
 const $ = id => document.getElementById(id);
@@ -145,7 +145,7 @@ function newFranchise(options, source=startingRoster) {
 }
 
 function activeExhibitionTeams() {
-  return [...(exhibitionTeams ??= newFranchise({ seed:'exhibition', rosterSeed }).teams.map(matchTeam)), bobovMatchTeam(rosterSeed)];
+  return [...(exhibitionTeams ??= newFranchise({ seed:'exhibition', rosterSeed }).teams.map(matchTeam)), ...communityMatchTeams(rosterSeed)];
 }
 
 function showOffice(mode, franchise) {

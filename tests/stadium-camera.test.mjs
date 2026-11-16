@@ -88,6 +88,28 @@ test('all team cameras frame live kickoff and field-goal trajectories at mobile 
   }
 });
 
+test('Breslov and Hilltop stadiums frame live players and the ball on every camera and screen size', () => {
+  const communityHomes = [
+    { id: 'breslov', abbr: 'BRV', overall: 82 },
+    { id: 'hilltop-youth', abbr: 'HTY', overall: 82 },
+  ];
+  for (const [width, height] of sizes) {
+    for (const camera of cameras) {
+      for (const team of communityHomes) {
+        for (const practice of ['practiceKick', 'practiceFieldGoal']) {
+          const renderer = projectionRenderer(width, height);
+          const match = createMatch({ home: team, away, seed: 31, [practice]: true });
+          const settings = { home: team, away, camera };
+          renderer.render(match.play, settings);
+          assertFramed(renderer, match.play, width, height, `${team.id} ${camera} ${practice}`);
+          renderer.render(match.play, { ...settings, replay: true });
+          assertFramed(renderer, match.play, width, height, `${team.id} ${camera} ${practice} replay`);
+        }
+      }
+    }
+  }
+});
+
 test('the stadium cutaway removes foreground blockers and keeps stands beyond play', () => {
   const eye = [-48, 30, 48];
   const ball = [1, 10, 55];

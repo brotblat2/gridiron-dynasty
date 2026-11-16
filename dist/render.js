@@ -11,6 +11,8 @@ const BLUE = [0.19, 0.69, 1.00];
 const GOLD = [1.00, 0.80, 0.23];
 const AVATAR_BLUE = [0.39, 0.91, 1.00];
 const BOBOV = 'bobov';
+const BRESLOV = 'breslov';
+const HILLTOP = 'hilltop-youth';
 const COAT = [.118, .123, .151];
 const FUR = [.31, .183, .105];
 const AWAY_BEKISHE = [.89, .72, .42];
@@ -327,7 +329,8 @@ function venueColors(venue) {
     accent: color(venue.palette.accent, [0.30, .60, .68]),
     zenith: tint(sky, [0.024, .040, .076], .70),
     horizon: sky,
-    warm: venue.id === BOBOV,
+    warm: venue.id === BOBOV || venue.id === BRESLOV,
+    crowdTheme: venue.id === BRESLOV ? 'breslov' : venue.id === HILLTOP ? 'hilltop' : 'bobov',
     turfLight: color(venue.field.light, [0.19, .49, .28]),
     turfDark: color(venue.field.dark, [0.15, .405, .238]),
     turfBorder: color(venue.field.border, [0.13, .31, .19]),
@@ -384,6 +387,50 @@ function venueArchitecture(venue, palette, drawSolid, drawPanel) {
       beam(...previous, ...point, z, thickness, .55, rgb, material);
       previous = point;
     }
+  }
+
+  if (venue.id === HILLTOP) return;
+  if (venue.id === BRESLOV) {
+    facade = false;
+    const colors = [[.10,.28,.78], [.97,.75,.17], [.83,.17,.25], [.10,.63,.70]];
+    // Park brightly painted Uman-style minibuses along the far sideline beyond
+    // the goal line, making the gathering-ground distinct without crowding play.
+    const vans = [
+      [-24, 105.5, [.98,.73,.15], [.10,.29,.80]],
+      [-8, 105.5, [.12,.57,.70], [.94,.21,.24]],
+      [8, 105.5, [.86,.20,.26], [.98,.76,.18]],
+      [24, 105.5, [.14,.58,.45], [.85,.19,.28]],
+    ];
+    for (const [x, z, body, stripe] of vans) {
+      solid(x, .96, z, 6.8, 1.82, 3.55, body, 2);
+      solid(x + .62, 1.95, z, 3.45, .91, 3.24, body, 2);
+      solid(x, 1.08, z, 6.85, .26, 3.64, stripe, 2);
+      solid(x + 2.31, 1.52, z, .12, .62, 3.25, [.10,.14,.19], 3);
+      solid(x + 2.35, 2.22, z, .13, .10, 2.88, [.10,.14,.19], 3);
+      for (const side of [-1, 1]) {
+        for (const end of [-1, 1]) {
+          solid(x + end * 2.22, .43, z + side * 1.7, .82, .61, .33, [.09,.10,.12], 3);
+        }
+        solid(x + .58, 1.93, z + side * 1.79, 2.24, .56, .12, [.10,.16,.24], 3);
+      }
+      solid(x + 3.34, 1.18, z - 1.15, .10, .31, .36, [.98,.84,.42], 3);
+      solid(x + 3.34, 1.18, z + 1.15, .10, .31, .36, [.98,.84,.42], 3);
+    }
+    for (const side of sides) {
+      const end = 50 + side * 86.5;
+      for (let index = 0; index < colors.length; index++) {
+        arch(0, end + side * (index - 1.5) * .42, 18.6, 96 - index * 3.5,
+          11.6 - index * .65, colors[index], .60 + index * .04, 2);
+      }
+      for (let x = -41, index = 0; x <= 41; x += 8.2, index++) {
+        const cloth = colors[index % colors.length];
+        solid(x, 19.6, end - side * 1.5, .22, 5.2, .22, tint(cloth, WHITE, .10), 2);
+        solid(x, 16.9, end - side * 1.64, 2.2, 1.25, .18, cloth, 2);
+        solid(x, 16.22, end - side * 1.67, .18, .32, .18, tint(cloth, DARK, .18), 2);
+      }
+      solid(0, 16.0, end - side * 1.8, 76, .35, .55, tint(colors[1], WHITE, .16), 2);
+    }
+    return;
   }
 
   if (venue.id === BOBOV && venue.roof === 'dome') {
@@ -616,6 +663,8 @@ function venueArchitecture(venue, palette, drawSolid, drawPanel) {
 function scenery(home, away, venue, palette, capture) {
   const data = [];
   const fans = [];
+  const hilltop = venue.id === HILLTOP;
+  const breslovFestival = venue.id === BRESLOV;
   let cutaway = 0;
   const box = cube();
   function staticMesh(mesh, position, sizes, rgb, material = 0) {
@@ -661,7 +710,33 @@ function scenery(home, away, venue, palette, capture) {
     }
   }
   const asphalt = tint([0.073, 0.103, 0.125], palette.structure, .18);
-  slab(0, -.02, 50, 250, 360, asphalt);
+  const outerGround = hilltop ? [.40, .32, .22] : asphalt;
+  slab(0, -.02, 50, 250, 360, outerGround);
+  if (hilltop) {
+    const earth = [
+      tint(palette.structure, [0.66,.49,.31], .55),
+      tint(palette.structure, [0.80,.67,.46], .50),
+      tint(palette.trim, [0.54,.40,.27], .53),
+      tint(palette.accent, [0.71,.57,.39], .50),
+    ];
+    cutaway = 10;
+    for (const side of [-1, 1]) {
+      const ridges = [
+        [[32,0,-32], [84,14,-32], [70,20,8], [32,0,12]],
+        [[32,0,12], [70,20,8], [89,25,43], [32,0,52]],
+        [[32,0,52], [89,25,43], [103,18,91], [32,0,98]],
+        [[32,0,98], [103,18,91], [87,13,137], [32,0,137]],
+      ];
+      ridges.forEach((points, index) => panel(points.map(([x,y,z]) => [side*x,y,z]), earth[index]));
+      for (let z = -22, index = 0; z < 132; z += 23, index++) {
+        const x = side * (64 + (index % 3) * 7);
+        const green = index % 2 ? [.24,.35,.20] : [.34,.39,.23];
+        solid(x, .60, z, 1.8, 1.2, 1.5, green);
+        solid(x - side * .12, 1.31, z, .86, .42, .82, tint(green, WHITE, .10));
+      }
+    }
+    cutaway = 0;
+  }
   slab(0, -.009, 50, 64, 128, palette.turfBorder, 1);
   for (let z = 0; z < 100; z += 5) {
     const shade = z % 10 === 0 ? palette.turfLight : palette.turfDark;
@@ -698,19 +773,21 @@ function scenery(home, away, venue, palette, capture) {
   const logoShade = tint(palette.accent, WHITE, .30);
   for (const side of [-1, 1]) {
     slab(side * 30.8, .002, 50, .18, 119, [0.47, .53, .48]);
-    slab(side * 34.5, .006, 50, .12, 125, [0.63, .60, .38]);
-    for (let z = 8; z < 95; z += 2.4) slab(side * 29.8, .012, z, .09, .75, [0.52, .64, .56]);
-    for (const z of [-10, 0, 100, 110]) solid(side * (WIDTH - .15), .27, z, .24, .54, .24, [1, .38, .13], 2);
-    cutaway = 10;
-    for (const z of [35, 55, 69]) {
-      solid(side * 33, .44, z, 1.1, .29, 8.0, [0.12, .18, .24]);
-      solid(side * 33.4, .77, z, .22, .72, 8.0, [0.15, .24, .32]);
+    if (!hilltop) {
+      slab(side * 34.5, .006, 50, .12, 125, [0.63, .60, .38]);
+      for (let z = 8; z < 95; z += 2.4) slab(side * 29.8, .012, z, .09, .75, [0.52, .64, .56]);
+      for (const z of [-10, 0, 100, 110]) solid(side * (WIDTH - .15), .27, z, .24, .54, .24, [1, .38, .13], 2);
+      cutaway = 10;
+      for (const z of [35, 55, 69]) {
+        solid(side * 33, .44, z, 1.1, .29, 8.0, [0.12, .18, .24]);
+        solid(side * 33.4, .77, z, .22, .72, 8.0, [0.15, .24, .32]);
+      }
+      for (const z of [16, 82]) {
+        solid(side * 32, .37, z, 1.1, .7, .88, [0.58, .26, .10]);
+        solid(side * 32, .75, z, 1.18, .09, .95, [0.71, .36, .15]);
+      }
+      cutaway = 0;
     }
-    for (const z of [16, 82]) {
-      solid(side * 32, .37, z, 1.1, .7, .88, [0.58, .26, .10]);
-      solid(side * 32, .75, z, 1.18, .09, .95, [0.71, .36, .15]);
-    }
-    cutaway = 0;
     slab(side * 6.2, .025, 50, 2.1, .26, logoShade);
   }
   for (const z of [-11.1, 111.1]) {
@@ -726,7 +803,25 @@ function scenery(home, away, venue, palette, capture) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
-  const crowdColors = [
+  if (hilltop) {
+    for (const side of [-1, 1]) {
+      const forward = [-side, 0];
+      for (let row = 0; row < 4; row++) {
+        const depth = 35.4 + row * 1.56;
+        const height = .82 + row * .78;
+        const offset = row % 2 ? 1.1 : 0;
+        for (let z = 2 + offset; z < 100; z += 2.55) {
+          if (random() < .18) continue;
+          const position = [side * (depth + (random() - .5) * .24), height, z + (random() - .5) * .42];
+          fans.push(bobovFan(position, forward, row, side > 0 ? 1 : 0, random, 'hilltop'));
+        }
+      }
+    }
+  }
+  const crowdColors = breslovFestival ? [
+    [.10,.30,.82], [.94,.73,.16], [.83,.19,.25], [.09,.62,.70],
+    [.91,.86,.68], [.63,.21,.61], [.18,.52,.31], [.95,.40,.18],
+  ] : [
     [0.14, .23, .33], [0.24, .38, .53], [0.18, .42, .45], [0.48, .56, .57],
     [0.36, .44, .58], [0.42, .30, .32], [0.14, .30, .46], [0.49, .44, .37],
     [0.39, .51, .44], [0.17, .27, .39], [0.51, .28, .25], [0.18, .38, .53],
@@ -736,7 +831,8 @@ function scenery(home, away, venue, palette, capture) {
   const slats = [.44, .273, .145];
   const iron = [.24, .225, .218];
   cutaway = 10;
-  for (const axis of ['x', 'z']) {
+  const bleacherAxes = breslovFestival ? ['x'] : ['x', 'z'];
+  if (!hilltop) for (const axis of bleacherAxes) {
     for (const side of [-1, 1]) {
       const sideline = axis === 'x';
       const start = sideline ? 34.9 : 66;
@@ -797,8 +893,16 @@ function scenery(home, away, venue, palette, capture) {
         const deck = upper ? tint(concrete, [0.07, .13, .21], .30) : concrete;
         shape(depth, height - .28, 0, 1.1, .56, span + 1, deck);
         shape(depth - .53, height - .22, 0, .14, .16, span + 1, palette.trim);
-        for (let p = -span / 2 + 1.1; p < span / 2; p += capture ? 1.93 : .89) {
+        const crowdStep = breslovFestival ? (capture ? 2.55 : 1.8) : (capture ? 1.93 : .89);
+        for (let p = -span / 2 + 1.1; p < span / 2; p += crowdStep) {
           if (((p + span / 2 + 4) % 14.6) < 1.7 || random() < .09) continue;
+          if (breslovFestival) {
+            const along = p + (random() - .5) * .25;
+            const forward = sideline ? [-side, 0] : [0, -side];
+            const position = sideline ? [side * depth, height, along + 50] : [along, height, 50 + side * depth];
+            fans.push(bobovFan(position, forward, row, Math.floor((p + span / 2) / 13) + (side > 0 ? 2 : 0), random, 'breslov'));
+            continue;
+          }
           const shirt = crowdColors[Math.floor(random() * crowdColors.length)];
           const size = .80 + random() * .25;
           const crowdKind = capture ? 5 : 0;
@@ -816,7 +920,7 @@ function scenery(home, away, venue, palette, capture) {
     }
   }
 
-  if (!bobovBleachers || venue.roof !== 'dome') {
+  if (!hilltop && (!bobovBleachers || venue.roof !== 'dome')) {
     for (const x of [-44, 44]) {
       for (const z of [4, 97, 118]) {
         const elevation = 19.5;
@@ -830,6 +934,7 @@ function scenery(home, away, venue, palette, capture) {
       }
     }
   }
+  if (!hilltop) {
   venueArchitecture(venue, palette, solid, panel);
   const sign = (venue.id === 'standard' && !home?.venue?.name ? 'GRIDIRON' : venue.name)
     .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().slice(0, 24) || 'GRIDIRON';
@@ -844,6 +949,7 @@ function scenery(home, away, venue, palette, capture) {
       solid((dx + w / 2) * fontWidth * end, 17.70 - (dy + h / 2) * .72, z - end * 1.27,
         w * fontWidth, h * .72, .14, lettering, capture ? 6 : 2);
     }
+  }
   }
   return { data, fans };
 }
@@ -1030,13 +1136,20 @@ function palette(team, away) {
   const primary = color(team?.primary, away ? [0.77, .29, .27] : [0.16, .51, .66]);
   const secondary = color(team?.secondary, away ? [.25, .12, .18] : [.10, .19, .31]);
   const bobov = team?.id === BOBOV;
-  const awayBekishe = bobov && away;
-  const jersey = awayBekishe ? AWAY_BEKISHE : bobov ? COAT :
+  const breslov = team?.id === BRESLOV;
+  const hilltop = team?.id === HILLTOP;
+  const community = bobov || breslov || hilltop;
+  const awayBekishe = (bobov || breslov) && away;
+  const jersey = bobov ? (away ? AWAY_BEKISHE : COAT) : breslov ?
+    away ? AWAY_BEKISHE : tint(primary, WHITE, .08) : hilltop ?
+      away ? tint([.92, .88, .74], primary, .12) : tint(primary, WHITE, .12) :
     away ? tint(WHITE, primary, .11) : tint(primary, [0.26, .50, .54], .13);
-  const number = awayBekishe ? DARK : bobov ? tint(secondary, WHITE, .28) : away ? tint(primary, DARK, .45) : WHITE;
-  const pants = bobov ? [.079, .087, .112] :
+  const number = awayBekishe ? DARK : bobov ? tint(secondary, WHITE, .28) :
+    breslov || hilltop ? (away ? DARK : WHITE) : away ? tint(primary, DARK, .45) : WHITE;
+  const pants = bobov || breslov ? [.079, .087, .112] : hilltop ?
+    away ? [.36, .34, .27] : [.23, .28, .19] :
     away ? tint(primary, [0.33, .39, .47], .58) : tint(secondary, [.56, .63, .70], .44);
-  return { primary, secondary, jersey, number, pants, bobov, awayBekishe };
+  return { primary, secondary, jersey, number, pants, bobov, breslov, hilltop, community, awayBekishe };
 }
 
 function bodyType(role) {
@@ -1424,26 +1537,45 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
     part(MODEL.round, [0, .99, 0], [.28, .21, .185], pColor.pants);
     part(MODEL.round, [0, 1.23, .015], [.34, .34, .205], pColor.jersey, coatMaterial);
     part(MODEL.round, [0, 1.47, .015], [.36, .16, .225], pColor.jersey, coatMaterial);
-    part(MODEL.round, [0, 1.57, .001], [.115, .11, .11], pColor.bobov ? WHITE : DARK);
-    if (pColor.bobov) {
+    part(MODEL.round, [0, 1.57, .001], [.115, .11, .11], pColor.community ? WHITE : DARK);
+    if (pColor.community) {
       const hair = tint(FUR, DARK, .62 + (initial % 4) * .06);
       part(MODEL.round, [0, 1.782, .018], [.146, .178, .143], skin);
-      part(MODEL.round, [0, 1.687, .082], [.126, .091, .102], hair);
-      part(MODEL.cylinder, [0, 1.983, .007], [.233, .118, .212], FUR, 5);
-      part(MODEL.cylinder, [0, 2.094, .007], [.215, .021, .197], tint(FUR, WHITE, .12), 5);
-      part(MODEL.round, [0, 2.112, .007], [.126, .032, .105], hair);
-      part(MODEL.round, [0, 1.50, .226], [.075, .105, .013], WHITE, 2);
-      part(MODEL.round, [0, 1.128, .155], [.310, .043, .082], DARK, 4);
-      for (const side of [-1, 1]) {
-        limb(upper([side * .095, 1.58, .195]), upper([side * .027, 1.431, .234]), .029, .018,
-          pColor.awayBekishe ? BEKISHE_STRIPE : COAT, 4);
-        if (!low) {
-          limb(upper([side * .133, 1.82, .059]), upper([side * .133, 1.689, .109]), .024, .029, hair);
-          part(MODEL.round, [side * .126, 1.687, .124], [.026, .029, .026], hair);
-          part(MODEL.round, [side * .066, 1.800, .145], [.022, .011, .017], DARK);
+      if (pColor.bobov) {
+        part(MODEL.round, [0, 1.687, .082], [.126, .091, .102], hair);
+        part(MODEL.cylinder, [0, 1.983, .007], [.233, .118, .212], FUR, 5);
+        part(MODEL.cylinder, [0, 2.094, .007], [.215, .021, .197], tint(FUR, WHITE, .12), 5);
+        part(MODEL.round, [0, 2.112, .007], [.126, .032, .105], hair);
+        part(MODEL.round, [0, 1.50, .226], [.075, .105, .013], WHITE, 2);
+        part(MODEL.round, [0, 1.128, .155], [.310, .043, .082], DARK, 4);
+        for (const side of [-1, 1]) {
+          limb(upper([side * .095, 1.58, .195]), upper([side * .027, 1.431, .234]), .029, .018,
+            pColor.awayBekishe ? BEKISHE_STRIPE : COAT, 4);
+          if (!low) {
+            limb(upper([side * .133, 1.82, .059]), upper([side * .133, 1.689, .109]), .024, .029, hair);
+            part(MODEL.round, [side * .126, 1.687, .124], [.026, .029, .026], hair);
+            part(MODEL.round, [side * .066, 1.800, .145], [.022, .011, .017], DARK);
+          }
+        }
+        if (!low) part(MODEL.round, [0, 1.747, .150], [.035, .037, .031], skin);
+      } else if (pColor.breslov) {
+        part(MODEL.round, [0, 1.684, .095], [.126, .084, .084], hair);
+        part(MODEL.round, [0, 1.733, .148], [.045, .058, .032], skin);
+        part(MODEL.cylinder, [0, 1.966, .006], [.236, .045, .218], DARK, 5);
+        part(MODEL.cylinder, [0, 2.079, .006], [.146, .19, .145], DARK, 5);
+        part(MODEL.cylinder, [0, 2.025, .006], [.151, .018, .15], tint(DARK, pColor.primary, .26), 4);
+        for (const side of [-1, 1]) {
+          limb(upper([side * .138, 1.81, .05]), upper([side * .142, 1.66, .13]), .027, .026, hair);
+          part(MODEL.round, [side * .144, 1.66, .137], [.027, .031, .026], hair);
+        }
+      } else {
+        part(MODEL.round, [0, 1.69, .095], [.112, .072, .068], tint(hair, skin, .32));
+        part(MODEL.round, [0, 1.743, .143], [.038, .052, .028], skin);
+        part(MODEL.round, [0, 1.978, .004], [.151, .053, .145], tint(pColor.secondary, DARK, .28), 4);
+        if (!low) for (const side of [-1, 1]) {
+          part(MODEL.round, [side * .13, 1.786, .024], [.027, .066, .031], hair);
         }
       }
-      if (!low) part(MODEL.round, [0, 1.747, .150], [.035, .037, .031], skin);
     } else {
       part(MODEL.round, [0, 1.77, .008], [.195, .222, .202], pColor.primary, 3);
       part(MODEL.round, [0, 1.729, .130], [.159, .119, .119], pColor.primary, 3);
@@ -1500,7 +1632,7 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
       limb(knee, ankle, .083 * dimensions[0], .087, pColor.pants);
       limb(tint(knee, ankle, .55), ankle, .082 * dimensions[0], .087, pColor.bobov && !pColor.awayBekishe ? DARK : WHITE);
       append(MODEL.round, add(ankle,add(scale(legs[2],.075),[0,-.039,0])), [.088, .074, .178], [0.033, .044, .063], 3, legs);
-      if (pColor.bobov) {
+      if (pColor.bobov || pColor.breslov) {
         // Split coat tails stay attached to the hip and sway with the animated leg.
         const waist = upper([side * .137, 1.137, -.09]);
         const hem = add(tint(thigh, knee, .83), scale(facing[2], -.16 + wave * stride * .035));
@@ -1509,6 +1641,12 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
       } else {
         part(MODEL.round, [side * .294, 1.448, .008], [.164, .174, .208], pColor.jersey, coatMaterial);
         part(MODEL.round, [side * .369, 1.389, .012], [.100, .096, .162], pColor.primary, 4);
+      }
+      if (pColor.hilltop) {
+        for (const direction of [-1, 1]) {
+          limb(upper([direction * .145, 1.12, .13]), upper([direction * .16, .84, .14]), .016, .015, tint(WHITE, pColor.secondary, .18));
+          limb(upper([direction * .16, .84, .14]), upper([direction * .18, .76, .14]), .025, .016, WHITE);
+        }
       }
       const hand = animation.arms?.[side === -1 ? 0 : 1] ??
         [side * .35, .98 + Math.max(0,-wave) * (p.action==='sprint' ? .32 : .22) * stride, .10 - wave * .42 * stride];
@@ -1523,10 +1661,10 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
         const gap = Math.hypot(p.x-ball.x,p.z-ball.z);
         if (gap < .92) wrist = tint(wrist,spot,1-ease((gap-.42)/.50));
       }
-      limb(shoulder, elbow, .092 * dimensions[0], .092, pColor.bobov ? pColor.jersey : skin, pColor.bobov ? coatMaterial : 0);
-      limb(elbow, wrist, .068 * dimensions[0], .069, pColor.bobov ? pColor.jersey : skin, pColor.bobov ? coatMaterial : 0);
-      if (pColor.bobov) limb(tint(elbow, wrist, .85), wrist, .056, .062, WHITE);
-      append(MODEL.round,wrist,[.077,.082,.073],pColor.bobov ? skin : WHITE,0,facing);
+      limb(shoulder, elbow, .092 * dimensions[0], .092, pColor.community ? pColor.jersey : skin, pColor.community ? coatMaterial : 0);
+      limb(elbow, wrist, .068 * dimensions[0], .069, pColor.bobov || pColor.breslov ? pColor.jersey : skin, pColor.bobov || pColor.breslov ? coatMaterial : 0);
+      if (pColor.bobov || pColor.breslov) limb(tint(elbow, wrist, .85), wrist, .056, .062, WHITE);
+      append(MODEL.round,wrist,[.077,.082,.073],pColor.community ? skin : WHITE,0,facing);
     }
 
     if (!low || hero || careerPlayer) {
@@ -1534,7 +1672,7 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
       const numberScale = .042;
       for (const side of [-1, 1]) {
         for (const [dx, dy, w, h] of glyphRectangles(label)) {
-          part(MODEL.box, [(dx + w * .5) * numberScale * -side, 1.327 - (dy + h * .5) * numberScale, side * (pColor.bobov ? .248 : .224)],
+          part(MODEL.box, [(dx + w * .5) * numberScale * -side, 1.327 - (dy + h * .5) * numberScale, side * (pColor.community ? .248 : .224)],
             [w * numberScale * .5, h * numberScale * .5, .007], pColor.number, 2);
         }
       }
@@ -1597,10 +1735,12 @@ function meshRenderer(canvas, gl) {
   const ground = compile(gl, STATIC_VERT, FRAG(true), ['aPosition', 'aNormal', 'aColor', 'aMaterial']);
   const model = compile(gl, MODEL_VERT, FRAG(false, true), ['aPosition', 'aNormal', 'aRowX', 'aRowY', 'aRowZ', 'aColor']);
   const crowd = compile(gl, bobovCrowdVertex, FRAG(), ['aPosition', 'aColor', 'aArm', 'aFan', 'aPose']);
-  const crowdMeshes = instancing ? [false, true].map(detail => [0, 1].map(style => {
-    const data = bobovFanMesh(style, detail);
-    return { buffer: upload(gl, data), count: data.length / 7 };
-  })) : null;
+  const crowdMeshes = instancing ? Object.fromEntries(['bobov', 'breslov', 'hilltop'].map(theme => [theme,
+    [false, true].map(detail => [0, 1].map(style => {
+      const data = bobovFanMesh(style, detail, theme);
+      return { buffer: upload(gl, data), count: data.length / 7 };
+    })),
+  ])) : null;
   const fanBuffers = [gl.createBuffer(), gl.createBuffer()];
   const fanCounts = [0, 0];
   const subjectUniform = new Float32Array(9);
@@ -1634,7 +1774,7 @@ function meshRenderer(canvas, gl) {
     const byStyle = [[], []];
     for (const fan of fans) byStyle[fan.style].push(fan);
     for (const [style, group] of byStyle.entries()) {
-      const mesh = instancing || !group.length ? null : bobovFanMesh(style, false);
+      const mesh = instancing || !group.length ? null : bobovFanMesh(style, false, stadiumPalette.crowdTheme);
       const count = mesh ? mesh.length / 7 : 1;
       const instances = new Float32Array(group.length * (mesh ? 15 : 8) * count);
       let offset = 0;
@@ -1687,7 +1827,7 @@ function meshRenderer(canvas, gl) {
     for (let i = 0; i < 5; i++) gl.enableVertexAttribArray(i);
     for (let style = 0; style < 2; style++) {
       if (!fanCounts[style]) continue;
-      const mesh = crowdMeshes?.[detail][style];
+      const mesh = crowdMeshes?.[stadiumPalette.crowdTheme || 'bobov']?.[detail][style];
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh?.buffer || fanBuffers[style]);
       const stride = instancing ? 28 : 60;
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
@@ -1769,7 +1909,7 @@ function meshRenderer(canvas, gl) {
     },
     destroy() {
       for (const buffer of [skyBuffer, dynamic, landscape, simpleMesh.buffer, ...meshes.map(mesh => mesh.buffer),
-        ...fanBuffers, ...(crowdMeshes?.flat().map(mesh => mesh.buffer) || [])]) gl.deleteBuffer(buffer);
+        ...fanBuffers, ...(crowdMeshes ? Object.values(crowdMeshes).flat(2).map(mesh => mesh.buffer) : [])]) gl.deleteBuffer(buffer);
       for (const shader of [ground, model, sky, crowd]) gl.deleteProgram(shader.program);
     },
   };
@@ -1813,6 +1953,7 @@ function canvasRenderer(canvas) {
   let fieldPieces = [];
   let fans = [];
   let fanAtlas;
+  let fanAtlasTheme;
   const fanFrameCount = 16;
   const fanSpriteWidth = 44;
   const fanSpriteHeight = 76;
@@ -1904,7 +2045,10 @@ function canvasRenderer(canvas) {
         fieldPieces.push({ type, position, size, faces, bounds, roof });
       }
     }));
-    if (fans.length && !fanAtlas) fanAtlas = createFanAtlas();
+    if (fans.length && fanAtlasTheme !== stadiumPalette.crowdTheme) {
+      fanAtlas = createFanAtlas(stadiumPalette.crowdTheme);
+      fanAtlasTheme = stadiumPalette.crowdTheme;
+    }
     // Keep the grain fixed to the field so motion does not make the turf crawl.
     let grainSeed = 409;
     const grainRandom = () => ((grainSeed = (Math.imul(grainSeed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -1944,7 +2088,7 @@ function canvasRenderer(canvas) {
     }
   }
 
-  function createFanAtlas() {
+  function createFanAtlas(theme = 'bobov') {
     const width = fanFrameCount * fanSpriteWidth;
     const height = 8 * fanSpriteHeight;
     const atlas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height) :
@@ -1959,7 +2103,7 @@ function canvasRenderer(canvas) {
         for (let frame = 0; frame < fanFrameCount; frame++) {
           const x = (frame + .5) * fanSpriteWidth;
           const y = (style * 4 + gesture + .52) * fanSpriteHeight;
-          drawFan(painter, { at: { x, y }, fan: { style }, zoom: 40,
+          drawFan(painter, { at: { x, y }, fan: { style, theme }, zoom: 40,
             motion: crowdMotion(frame / fanFrameCount, 0, gesture, 0) });
         }
       }
@@ -1968,6 +2112,11 @@ function canvasRenderer(canvas) {
   }
 
   function drawFan(context, { at, fan, motion, zoom, sprite, response }) {
+    const festival = fan.theme === 'breslov';
+    const hilltop = fan.theme === 'hilltop';
+    const coat = festival ? (fan.style === 0 ? '#1e55d8' : '#cf3b43')
+      : hilltop ? (fan.style === 0 ? '#4e7040' : '#a27b42') : '#211a1b';
+    const lapel = festival ? (fan.style === 0 ? '#f3c63d' : '#f2e2aa') : hilltop ? '#e9dfc5' : '#ddc092';
     if (sprite !== undefined) {
       const stretch = zoom / 40;
       const bounce = response * Math.abs(Math.sin(sprite / fanFrameCount * TAU)) * .085 * zoom;
@@ -1979,7 +2128,7 @@ function canvasRenderer(canvas) {
     const x = at.x + motion.sway * zoom;
     const y = at.y - motion.bounce * zoom;
     const w = .40 * zoom;
-    context.fillStyle = '#211a1b';
+    context.fillStyle = coat;
     context.beginPath();
     context.moveTo(x - w, y + .69 * zoom);
     context.lineTo(x - w * .67, y - .29 * zoom);
@@ -1987,7 +2136,7 @@ function canvasRenderer(canvas) {
     context.lineTo(x + w, y + .69 * zoom);
     context.closePath();
     context.fill();
-    context.fillStyle = '#ddc092';
+    context.fillStyle = lapel;
     context.fillRect(x - .044 * zoom, y - .28 * zoom, .088 * zoom, .16 * zoom);
     context.fillStyle = '#bd845b';
     context.fillRect(x - .115 * zoom, y - .63 * zoom, .23 * zoom, .33 * zoom);
@@ -2002,10 +2151,12 @@ function canvasRenderer(canvas) {
       context.stroke();
       context.fillRect(handX - .041 * zoom, handY, .082 * zoom, .075 * zoom);
     }
-    context.fillStyle = fan.style === 0 ? 'rgb(96 56 31)' : '#211c1e';
-    if (fan.style === 1) context.fillRect(x - .25 * zoom, y - .64 * zoom, .50 * zoom, .073 * zoom);
+    context.fillStyle = hilltop ? (fan.style === 0 ? '#1b356c' : '#30302d') : festival ? '#151d32'
+      : fan.style === 0 ? 'rgb(96 56 31)' : '#211c1e';
+    if (!hilltop && fan.style === 1) context.fillRect(x - .25 * zoom, y - .64 * zoom, .50 * zoom, .073 * zoom);
     context.beginPath();
-    context.ellipse(x, y - .70 * zoom, (fan.style === 0 ? .23 : .13) * zoom, .12 * zoom, 0, 0, TAU);
+    context.ellipse(x, y - .70 * zoom, hilltop ? .15 * zoom : festival && fan.style === 0 ? .17 * zoom
+      : fan.style === 0 ? .23 * zoom : .13 * zoom, hilltop ? .065 * zoom : .12 * zoom, 0, 0, TAU);
     context.fill();
   }
 
