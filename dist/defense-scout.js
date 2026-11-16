@@ -1,3 +1,5 @@
+import { difficultyProfile } from './difficulty.js';
+
 const plans = {
   inside: { calls:['cover-3','cover-2-hard-flat','blitz'], label:'Defense is crowding the box' },
   edge: { calls:['cover-3-buzz','cover-3','will-fire'], label:'Defense is setting the edge' },
@@ -40,7 +42,7 @@ function votes(entries, key) {
 }
 
 export function scoutDefense(history, formation, situation, difficulty) {
-  const minimum=difficulty==='rookie'?4:3;
+  const { scoutMinimum:minimum, scoutThreshold, scoutCrossFormation } = difficultyProfile(difficulty);
   if (history.length<minimum || situation==='conversion' || situation==='goal') return null;
   const sameLook=history.filter(snap=>snap.formation===formation).length;
   const entries=history.map((snap,index)=>({
@@ -48,7 +50,7 @@ export function scoutDefense(history, formation, situation, difficulty) {
   })).filter(({snap})=>sameLook<minimum||snap.formation===formation);
   const sum=entries.reduce((total,{weight})=>total+weight,0);
   const [kind, score]=votes(entries,'kind');
-  if (!Object.hasOwn(plans,kind) || score/sum<(sameLook>=minimum ? .65 : .76)) return null;
+  if (!Object.hasOwn(plans,kind) || score/sum<(sameLook>=minimum ? scoutThreshold : scoutCrossFormation)) return null;
 
   const matches=entries.filter(({snap})=>snap.kind===kind);
   if (matches.length<minimum) return null;

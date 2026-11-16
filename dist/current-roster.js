@@ -1,3 +1,4 @@
+import { jerseyNumber } from './jerseys.js';
 import { parseHistoricalStats, rateHistoricalPlayers, readSeasonCsv, rosterPosition } from './historical-ratings.js';
 import { rateOffensiveLine } from './line-ratings.js';
 
@@ -28,7 +29,8 @@ function normalizeRoster(csv, season) {
     const code = row.team.trim().toUpperCase();
     const teamId = Object.hasOwn(franchiseClubs, code) ? franchiseClubs[code] : undefined;
     const line = position === 'OL' ? {pfrId:row.pfr_id, draftPick:Number(row.draft_number)||null} : {};
-    players.set(sourceId, { sourceId, name, position, age, teamId, sourceTeam: nflCodeForClub(teamId) || code, ...line });
+    const number = jerseyNumber(row.jersey_number ?? row.jerseyNumber);
+    players.set(sourceId, { sourceId, name, position, age, ...(number === undefined ? {} : {number}), teamId, sourceTeam: nflCodeForClub(teamId) || code, ...line });
   }
   return [...players.values()];
 }

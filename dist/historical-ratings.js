@@ -1,3 +1,4 @@
+import { jerseyNumber } from './jerseys.js';
 import { ROSTER_LIMIT, STARTERS, priceImportedContracts } from './franchise.js';
 
 // nflverse regular-season player statistics, or JSON rows with the same columns.
@@ -71,7 +72,8 @@ function normalize(row) {
   const position = rosterPosition(row.position);
   if (!Number.isInteger(season) || season < 1920 || season > 2100 || !position || position === 'OL' || !sourceId || sourceId.length > 100 || !name || name.length > 100 || /[\p{Cc}]/u.test(name)) return null;
   const stats = Object.fromEntries(seasonStats.map(key => [key,numeric(row[key])]).filter(([, value]) => value !== undefined));
-  return { season, week, sourceId, name, position, age: numeric(row.age), games: numeric(row.games ?? row.games_played), stats };
+  const number = jerseyNumber(row.jersey_number ?? row.jerseyNumber ?? row.number);
+  return { season, week, sourceId, name, position, ...(number === undefined ? {} : {number}), age: numeric(row.age), games: numeric(row.games ?? row.games_played), stats };
 }
 
 export function parseHistoricalStats(text) {
@@ -183,6 +185,7 @@ export function rateHistoricalPlayers(records, { startSeason, endSeason } = {}) 
     const efficiency = matching.reduce((total,row) => total + weight(row) * row.volume * row.efficiency,0) / volume;
     return {
       sourceId: recent.sourceId, name: recent.name, position: recent.position, age: recent.age,
+      ...(recent.number === undefined ? {} : { number:recent.number }),
       seasonFrom: matching.at(-1).season, seasonTo: recent.season,
       games: matching.every(row => Number.isInteger(row.games) && row.games > 0) ? matching.reduce((total,row) => total + row.games,0) : null,
       volume, seasonVolume: volume / totalWeight, efficiency, prior: recent.prior,
@@ -283,6 +286,8 @@ export function applyHistoricalRoster(franchise, ratings, currentRoster, rosterS
   const latest = rated.length ? Math.max(...rated.map(({player}) => player.seasonTo)) : null;
   for (const { target, player } of changes) {
     target.name = player.name;
+    const number = jerseyNumber(player.number ?? player.jerseyNumber);
+    if (number !== undefined) target.number = number;
     target.overall = player.overall;
     target.potential = Math.max(player.overall, target.potential);
     if (Number.isInteger(player.age) && player.age >= 18 && player.age <= 50) target.age = player.age;

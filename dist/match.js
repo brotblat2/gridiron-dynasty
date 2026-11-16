@@ -3,6 +3,8 @@ export { controlledPlayerId, HOT_ROUTES } from './sim.js';
 
 import { OFFENSE, DEFENSE, offenseById, defenseById, playSituation, suggestedPlays } from './playbook.js';
 export { OFFENSE, DEFENSE } from './playbook.js';
+import { difficultyProfile } from './difficulty.js';
+import { availableJersey, jerseyNumber, rosterJerseys } from './jerseys.js';
 import { recordDefensiveScouting, scoutDefense } from './defense-scout.js';
 const practiceCoverages=['cover-2','cover-3','man'];
 
@@ -47,7 +49,7 @@ function putBall(match, offense, yard) {
 }
 
 function callDefense(match) {
-  if (match.practice) return practiceCoverages[Math.floor(random(match)*practiceCoverages.length)];
+  if (match.practice && match.difficulty !== 'legend') return practiceCoverages[Math.floor(random(match)*practiceCoverages.length)];
   return callCpuPlay(match, false);
 }
 
@@ -59,7 +61,9 @@ function callCpuPlay(match, isOffense) {
   const situation = playSituation(match);
   const choices = suggestedPlays(match, isOffense);
   const book = isOffense ? OFFENSE : DEFENSE.filter(play => play.formation !== 'Goal Line' && play.id !== 'prevent');
-  const variety = situation === 'early' ? .66 : situation === 'third' ? .28 : 0;
+  const actingTeam = isOffense ? match.offense : other(match.offense);
+  const profile = difficultyProfile(actingTeam === match.userTeam ? undefined : match.difficulty);
+  const variety = (situation === 'early' ? .66 : situation === 'third' ? .28 : 0) * profile.playVariety;
   const pool = variety && random(match) < variety ? book : choices;
   return pool[Math.floor(random(match)*pool.length)].id;
 }
@@ -123,7 +127,11 @@ function beginKick(match, kind, team) {
     kicker.role = kind === 'punt' ? 'P' : 'K';
     kicker.specialRole = 'kicker';
     kicker.name = specialist?.name;
-    kicker.number = specialist?.number ?? specialist?.jerseyNumber ?? 5;
+    const reserved = team === match.userTeam ? jerseyNumber(match.myPlayer?.number) : undefined;
+    const used = new Set(play.attackers.filter(player=>player!==kicker).map(player=>player.number));
+    if (reserved !== undefined) used.add(reserved);
+    kicker.number = availableJersey(rosterJerseys(match.teams[team],reserved).get(specialist) ?? 5, used, [1,19]);
+    kicker.rosterId = specialist?.id;
     match.kick.kicker = kicker;
     match.kick.rating = specialist?.overall ?? 78;
     match.kick.startX = kicker.x;
@@ -167,7 +175,7 @@ function beginKick(match, kind, team) {
 
 export function createMatch({home, away, userTeam='home', seed=Date.now(), quarterLength=90, difficulty='pro', practice=false, practiceDefense=false, practiceKick=false, practiceFieldGoal=false, playoff=false, keyMoments=false, myPlayer=null, multiplayer=false}) {
   const m = {
-    teams:{home,away}, userTeam, seed, sceneId:0, random:Number(seed) >>> 0, quarterLength, difficulty, practice:practice || practiceFieldGoal, practiceDefense, practiceKick, practiceFieldGoal, playoff, keyMoments,
+    teams:{home,away}, userTeam, seed, sceneId:0, random:Number(seed) >>> 0, quarterLength, difficulty:difficultyProfile(multiplayer ? undefined : difficulty).id, practice:practice || practiceFieldGoal, practiceDefense, practiceKick, practiceFieldGoal, playoff, keyMoments,
     multiplayer:Boolean(multiplayer),
     myPlayer:myPlayer && !multiplayer ? {...myPlayer,control:myPlayer.control === 'team' ? 'team' : 'player'} : null,
     quarter:1, clock:quarterLength, clockRunning:false, playClock:24, phase:'call', delay:0,
@@ -199,6 +207,12 @@ export function createMatch({home, away, userTeam='home', seed=Date.now(), quart
     beginKick(m, 'kickoff', m.kickoffTeam);
   }
   return m;
+}
+
+export function setMatchDifficulty(match, value) {
+  if (match.multiplayer || match.phase === 'final' || difficultyProfile(value).id !== value) return false;
+  match.difficulty = value;
+  return true;
 }
 
 export function setMyPlayerControl(match, mode) {
@@ -545,7 +559,9 @@ function stepKick(match, dt, input) {
     return;
   }
 
-  const period = k.stage === 'power' ? 2.45 : 1.64;
+  const difficulty = match.play.difficulty;
+  const cpuProfile = k.team === match.userTeam ? difficultyProfile() : difficulty;
+  const period = (k.stage === 'power' ? 2.45 : 1.64) / (cpu ? 1 : difficulty.kickTempo);
   k.value = .5-.5*Math.cos(k.elapsed*2*Math.PI/period);
   if (!cpu && k.stage === 'power') {
     if (input.centerAim) k.aim = 0;
@@ -555,12 +571,12 @@ function stepKick(match, dt, input) {
   if (!trigger) return;
   const value = match.multiplayer && Number.isFinite(input.kickValue) ? clamp(input.kickValue,0,1) : k.value;
   if (k.stage === 'power') {
-    k.power = cpu ? (kickoff ? .69+random(match)*.22 : .80+random(match)*.18) : value;
+    k.power = cpu ? clamp((kickoff ? .69+random(match)*.22 : .80+random(match)*.18)+cpuProfile.kickPower,0,1) : value;
     k.stage = 'accuracy';
     k.elapsed = 0;
     return;
   }
-  k.accuracy = cpu ? .42+random(match)*.16 : value;
+  k.accuracy = cpu ? .5+(random(match)-.5)*.16*cpuProfile.kickError : value;
   const rating = ((k.rating ?? 78)-78)*.14;
   k.distance = Math.round((kickoff?30:21)+k.power*(kickoff ? 42 : punt ? 36 : 46)+rating);
   k.from = placement ? k.holdZ : ball.z;

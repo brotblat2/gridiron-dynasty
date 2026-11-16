@@ -1,3 +1,5 @@
+import { difficultyProfile, difficultySelect } from './difficulty.js';
+import { createPlayerLabels, playerIdentity } from './player-labels.js';
 import {controlMode, createControls, playPulses} from './controls.js';
 import {createRenderer} from './render.js';
 import {createFrontOffice} from './frontoffice.js';
@@ -10,7 +12,7 @@ import {applyHistoricalRoster, parseHistoricalStats, rateHistoricalPlayers} from
 import {fetchCurrentRoster, fetchLineRatings} from './current-roster.js';
 import {needsLineRating, upgradeLineRatings} from './line-ratings.js';
 import {bobovMatchTeam, createFranchise, loadFranchise, matchTeam, recordGame, saveFranchise, startFantasyDraft} from './franchise.js';
-import {createMatch, stepMatch, selectPlay, setAudible, setHotRoute, flipPlay, useTimeout, setMyPlayerControl, isCpuKick, isMyPlayerOnSideline, advanceMyPlayerSideline, HOT_ROUTES, other} from './match.js';
+import {createMatch, stepMatch, selectPlay, setAudible, setHotRoute, flipPlay, useTimeout, setMyPlayerControl, setMatchDifficulty, isCpuKick, isMyPlayerOnSideline, advanceMyPlayerSideline, HOT_ROUTES, other} from './match.js';
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({
@@ -18,7 +20,7 @@ const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({
 }[character]));
 const cameraNames = {madden:'Behind the offense',broadcast:'Broadcast sideline',all22:'All-22 tactical',action:'Action follow',player:'MyPlayer follow'};
 const teamCameras=Object.entries(cameraNames).filter(([key])=>key!=='player');
-const defaults = {camera:'madden',quality:'high',difficulty:'pro',quarterLength:90,showRoutes:true,sound:true,touchLayout:'auto',touchSprint:'manual'};
+const defaults = {camera:'madden',quality:'high',difficulty:'pro',quarterLength:90,showRoutes:true,sound:true,touchLayout:'auto',touchSprint:'manual',playerLabels:'all'};
 const rosterKey = 'gd.starting-roster';
 const rosterSeed = 'shared-roster';
 let startingRoster, exhibitionTeams;
@@ -31,6 +33,7 @@ try {
 let settings;
 try { settings = {...defaults,...JSON.parse(localStorage.getItem('gd.settings') || '{}')}; }
 catch { settings = {...defaults}; }
+settings.difficulty=difficultyProfile(settings.difficulty).id;
 let match, officeMatch, renderer, paused = false, activeView = 'home';
 const newPlayFilters=()=>({offense:{type:'Suggested',formation:'',page:0},defense:{type:'Suggested',formation:'',page:0}});
 let playFilters=newPlayFilters();
@@ -39,6 +42,8 @@ let lastFrame=0, accumulator=0, pendingInput={}, shownPhase='', contextHTML='', 
 let noticeTimer, audio, lastEventKey='', replay, replayFrames=[], lastPlay;
 let online, onlineLobbyAttempt=0;
 const field=$('field');
+const renderPlayerLabels=createPlayerLabels($('player-labels'));
+const getDifficulty=()=>settings.difficulty;
 const controls=createControls($('input-host'),{onPlayShortcut:selectPlayShortcut,onInputChange:syncInputMethod});
 const hotRoutesButton=document.createElement('button');
 hotRoutesButton.type='button';
@@ -49,7 +54,7 @@ hotRoutesButton.setAttribute('aria-keyshortcuts','H');
 $('play-audible').after(hotRoutesButton);
 $('play-audible').setAttribute('aria-controls','play-panel');
 $('play-audible').setAttribute('aria-keyshortcuts','Backspace');
-const frontOffice=createFrontOffice($('office'),{onPlay:playFixture,onExit:showHome,onNewFranchise:async options=>{
+const frontOffice=createFrontOffice($('office'),{getDifficulty,onPlay:playFixture,onExit:showHome,onNewFranchise:async options=>{
   await startingRosterUpgrade;
   let source=options.rosterSource==='fictional'?null:startingRoster;
   if (options.rosterSource==='current' && source?.metadata?.source!=='nflverse') {
@@ -60,7 +65,7 @@ const frontOffice=createFrontOffice($('office'),{onPlay:playFixture,onExit:showH
   if (options.fantasy) startFantasyDraft(franchise);
   return franchise;
 },onContinue:resumeFranchise,onImportFranchise:upgradeFranchiseLine,confirm:confirmDialog,toast});
-const myPlayerHub=createMyPlayerHub($('myplayer'),{onExit:showHome,onPlay:playCareerFixture,toast});
+const myPlayerHub=createMyPlayerHub($('myplayer'),{getDifficulty,onExit:showHome,onPlay:playCareerFixture,toast});
 const labels=Array.from({length:5},(_,index)=>{
   const button=document.createElement('button');
   button.className='rx-label';
@@ -81,6 +86,23 @@ const labels=Array.from({length:5},(_,index)=>{
 function persistSettings() {
   try { localStorage.setItem('gd.settings',JSON.stringify(settings)); }
   catch { toast('Settings will last for this visit.'); }
+}
+
+function saveDifficulty(value) {
+  settings.difficulty=difficultyProfile(value).id;
+  for (const select of document.querySelectorAll('[data-difficulty-default]')) select.value=settings.difficulty;
+  persistSettings();
+}
+
+const playerLabelOptions = [['all','All players'],['featured','Controlled player and ball carrier'],['off','Off']];
+const playerLabelSelect = () => `<label>On-field labels<select name="playerLabels">${options(playerLabelOptions,settings.playerLabels)}</select></label>`;
+
+function onFieldLineup(match) {
+  return '<details class="match-lineup"><summary>Players on the field</summary><div>' +
+    ['away','home'].map(team=>'<section><h3>'+escapeHTML(match.teams[team].abbr)+'</h3><ul>'+
+      match.play.players.filter(player=>player.team===team)
+        .map(player=>'<li>'+escapeHTML(playerIdentity(player))+'</li>').join('')+
+      '</ul></section>').join('')+'</div></details>';
 }
 
 function toast(message) {
@@ -308,7 +330,8 @@ async function openSettings() {
   const result=openDialog(`<form method="dialog"><h2>Settings</h2>
     <label>Default camera<select name="camera">${options(teamCameras,settings.camera)}</select></label>
     <label>Graphics<select name="quality">${options([['high','High'],['low','Performance']],settings.quality)}</select></label>
-    <label>Difficulty<select name="difficulty">${options([['rookie','Rookie'],['pro','Pro'],['all-pro','All-Pro']],settings.difficulty)}</select></label>
+    ${difficultySelect(settings.difficulty,{describe:true})}
+    ${playerLabelSelect()}
     <label>Quarter length<select name="quarterLength">${options([[60,'1 minute'],[90,'1½ minutes'],[120,'2 minutes'],[180,'3 minutes'],[300,'5 minutes']],settings.quarterLength)}</select></label>
     <label>Touch controls<select name="touchLayout">${options([['auto','Auto · show on touch'],['touch-right','Joystick left · actions right'],['touch-left','Joystick right · actions left']],settings.touchLayout)}</select></label>
     <label>Touch sprint<select name="touchSprint">${options([['manual','Hold Sprint'],['auto','Push the joystick to the edge or hold Sprint']],settings.touchSprint)}</select></label>
@@ -318,8 +341,8 @@ async function openSettings() {
   const form=$('app-dialog').querySelector('form');
   if (await result!=='save') return;
   const data=new FormData(form);
-  settings={camera:data.get('camera'),quality:data.get('quality'),difficulty:data.get('difficulty'),quarterLength:Number(data.get('quarterLength')),showRoutes:data.has('showRoutes'),sound:data.has('sound'),touchLayout:data.get('touchLayout'),touchSprint:data.get('touchSprint')};
-  persistSettings();
+  settings={camera:data.get('camera'),quality:data.get('quality'),difficulty:data.get('difficulty'),quarterLength:Number(data.get('quarterLength')),showRoutes:data.has('showRoutes'),sound:data.has('sound'),touchLayout:data.get('touchLayout'),touchSprint:data.get('touchSprint'),playerLabels:data.get('playerLabels')};
+  saveDifficulty(settings.difficulty);
 }
 
 async function chooseQuickPlay() {
@@ -336,6 +359,7 @@ async function chooseQuickPlay() {
       ${sideCard('Your team','home',teams[0].id)}
       ${sideCard('Opponent','away','chicago')}
     </div>
+    ${difficultySelect(settings.difficulty,{describe:true})}
     <p class="matchup-error" hidden>Choose two different teams.</p>
     <div class="dialog-actions"><button class="outline-button" value="cancel">Cancel</button><button class="primary-button" value="play">Kick off</button></div></form>`);
   const dialog = $('app-dialog');
@@ -355,10 +379,11 @@ async function chooseQuickPlay() {
     form.querySelector('.matchup-error').hidden = !duplicate;
     form.querySelector('button[value="play"]').disabled = duplicate;
   }
-  form.addEventListener('change',refresh);
+  form.addEventListener('change',event=>{ if (['home','away'].includes(event.target.name)) refresh(); });
   refresh();
   if (await result !== 'play') return;
   const matchup = [form.home.value, form.away.value].map(id=>teams.find(team=>team.id===id));
+  saveDifficulty(form.elements.difficulty.value);
   startMatch(...matchup,'home');
 }
 
@@ -623,7 +648,21 @@ async function pauseMatch() {
   pendingInput={};
   const careerControl=match.myPlayer ? '<button class="outline-button" value="control">Switch to ' +
     (match.myPlayer.control==='player'?'Full Team':'Player Lock')+'</button>' : '';
-  const decision=await openDialog(`<form method="dialog"><h2>Paused</h2><details class="match-controls-help"><summary>Controls</summary><dl><dt>Touch</dt><dd>Drag the stick to move. Hold Sprint. Tap a receiver, or swipe up for a lob and down for a bullet.</dd><dt>Keyboard</dt><dd>WASD or arrows to move, Shift to sprint, Space for the primary action. Keys 1–5 choose a play or receiver. Q bullet, T touch, E lob.</dd><dt>Ball carrier</dt><dd>J juke, X spin, C truck, B stiff arm, V dive, Z QB slide.</dd><dt>Defense</dt><dd>Space tackle, F switch, R pick, G shed a block. F also switches to the receiver after a pass. Space or R attempts a catch.</dd>${match.myPlayer?'<dt>Player Lock</dt><dd>Space requests a pass or engages a block when playing off the ball on offense. The CPU handles special teams.</dd>':''}<dt>Kicking</dt><dd>A / D or the arrow keys aim, 0 centers aim, and K or Space sets power and accuracy.</dd></dl></details><div class="dialog-actions"><button class="outline-button" value="exit">Leave</button>${careerControl}<button class="outline-button" value="timeout" ${match.phase==='live' || !match.clockRunning?'disabled':''}>Timeout</button><button class="outline-button" value="replay" ${lastPlay?.length>1?'':'disabled'}>Last play</button><button class="primary-button" value="resume">Resume</button></div></form>`);
+  const result=openDialog(`<form method="dialog"><h2>Paused</h2>
+    ${match.multiplayer?'':difficultySelect(match.difficulty,{describe:true})+'<small class="pause-difficulty-note">Changes apply when the next play is set up and carry over to future games.</small>'}
+    ${playerLabelSelect()}${onFieldLineup(match)}<details class="match-controls-help"><summary>Controls</summary><dl><dt>Touch</dt><dd>Drag the stick to move. Hold Sprint. Tap a receiver, or swipe up for a lob and down for a bullet.</dd><dt>Keyboard</dt><dd>WASD or arrows to move, Shift to sprint, Space for the primary action. Keys 1–5 choose a play or receiver. Q bullet, T touch, E lob.</dd><dt>Ball carrier</dt><dd>J juke, X spin, C truck, B stiff arm, V dive, Z QB slide.</dd><dt>Defense</dt><dd>Space tackle, F switch, R pick, G shed a block. F also switches to the receiver after a pass. Space or R attempts a catch.</dd>${match.myPlayer?'<dt>Player Lock</dt><dd>Space requests a pass or engages a block when playing off the ball on offense. The CPU handles special teams.</dd>':''}<dt>Kicking</dt><dd>A / D or the arrow keys aim, 0 centers aim, and K or Space sets power and accuracy.</dd></dl></details><div class="dialog-actions"><button class="outline-button" value="exit">Leave</button>${careerControl}<button class="outline-button" value="timeout" ${match.phase==='live' || !match.clockRunning?'disabled':''}>Timeout</button><button class="outline-button" value="replay" ${lastPlay?.length>1?'':'disabled'}>Last play</button><button class="primary-button" value="resume">Resume</button></div></form>`);
+  const form=$('app-dialog').querySelector('form');
+  const decision=await result;
+  if (decision && decision!=='exit') {
+    const nextLabels=form.elements.playerLabels.value;
+    const nextDifficulty=form.elements.difficulty?.value;
+    const changedLabels=settings.playerLabels!==nextLabels;
+    settings.playerLabels=nextLabels;
+    if (nextDifficulty && nextDifficulty!==match.difficulty && setMatchDifficulty(match,nextDifficulty)) {
+      saveDifficulty(nextDifficulty);
+      toast(difficultyProfile(nextDifficulty).label+' · next play setup');
+    } else if (changedLabels) persistSettings();
+  }
   if (decision==='exit') {
     paused=false;
     return leaveMatch();
@@ -995,11 +1034,19 @@ function updateHUD(projectedPlay) {
   const pickingReceiver=adjusting&&presnapMenu==='hot';
   const showTargets=!replay&&!paused&&(passReady||pickingReceiver)&&renderer?.project;
   const fieldWrap=$('field-wrap');
+  renderPlayerLabels(projectedPlay,renderer,settings.playerLabels,fieldWrap.clientWidth,fieldWrap.clientHeight);
+  const identity=$('controlled-player');
+  const selected=projectedPlay?.players.find(player=>player.id===projectedPlay.controlledId);
+  identity.hidden=!selected||settings.playerLabels==='off'||m.phase==='final';
+  if (selected && !identity.hidden) {
+    const text=playerIdentity(selected);
+    if (identity.textContent!==text) identity.textContent=text;
+  }
   for (const p of receivers) {
     const element=labels[p.receiverIndex];
     if (!element) continue;
     const rendered=projectedPlay?.players.find(player=>player.id===p.id)||p;
-    const point=showTargets&&renderer.project(rendered.x,2.8,rendered.z);
+    const point=showTargets&&renderer.project(rendered.x,(settings.playerLabels==='all'?3.65:2.8)+(rendered.y||0),rendered.z);
     const open=openReceivers[p.receiverIndex];
     element.style.setProperty('--route',routeColors[p.receiverIndex]);
     element.classList.toggle('open-target',open);
@@ -1152,10 +1199,13 @@ $('online-open').onclick=()=>openOnlineLobby();
 $('roster-open').onclick=openCurrentRoster;
 $('roster-options').onclick=openRosterOptions;
 $('practice-open').onclick=async()=>{
-  const decision=await openDialog('<form method="dialog"><h2>Practice</h2><p>Choose an offense, defense, or special teams drill.</p><div class="dialog-actions"><button class="outline-button" value="cancel">Back</button><button class="outline-button" value="defense">Defense</button><button class="outline-button" value="kickoff">Kickoffs</button><button class="outline-button" value="field-goal">Field goals</button><button class="primary-button" value="offense">Offense</button></div></form>');
+  const result=openDialog('<form method="dialog"><h2>Practice</h2>'+difficultySelect(settings.difficulty,{describe:true})+'<div class="dialog-actions"><button class="outline-button" value="cancel">Back</button><button class="outline-button" value="defense">Defense</button><button class="outline-button" value="kickoff">Kickoffs</button><button class="outline-button" value="field-goal">Field goals</button><button class="primary-button" value="offense">Offense</button></div></form>');
+  const form=$('app-dialog').querySelector('form');
+  const decision=await result;
   if (['defense','offense','kickoff','field-goal'].includes(decision)) {
     await startingRosterUpgrade;
     if (activeView !== 'home' || $('app-dialog').open) return;
+    saveDifficulty(form.elements.difficulty.value);
     const teams = activeExhibitionTeams();
     const opponent = teams.find(team=>team.id==='chicago');
     startMatch(teams[0],opponent,'home',{
@@ -1167,6 +1217,13 @@ $('practice-open').onclick=async()=>{
   }
 };
 $('settings-open').onclick=openSettings;
+$('home-difficulty').innerHTML=difficultySelect(settings.difficulty,{persistent:true});
+document.addEventListener('change',event=>{
+  if (event.target.name!=='difficulty') return;
+  if (event.target.hasAttribute('data-difficulty-default')) saveDifficulty(event.target.value);
+  const description=event.target.form?.querySelector('.difficulty-description');
+  if (description) description.textContent=difficultyProfile(event.target.value).description;
+});
 $('myplayer-open').onclick=showMyPlayer;
 $('franchise-open').onclick=()=>showOffice('franchise');
 $('game-home').onclick=leaveMatch;

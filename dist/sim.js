@@ -1,3 +1,5 @@
+import { difficultyProfile } from './difficulty.js'
+import { availableJersey, jerseyNumber, rosterJerseys } from './jerseys.js'
 import { offenseById, defenseById, offensiveAlignments } from './playbook.js'
 
 const SIDELINE = 26.666
@@ -62,12 +64,6 @@ const rosterPosition = {
 const avatarSlots = { QB: 'qb', RB: 'rb', WR: 'x', LB: 'mike', CB: 'lcb' }
 const manTargets = { lcb: 0, will: 1, sam: 2, rcb: 3, mike: 4 }
 const runGaps = { will: -8, mike: 0.8, sam: 8, lcb: -18, rcb: 18, fs: -10, ss: 11 }
-const difficultySettings = {
-  rookie: { defenseSpeed: 0.93, cpuSpeed: 0.97, reaction: 0.16, throwDelay: 0.22, cpuRead: 2.5, tackle: -0.07 },
-  pro: { defenseSpeed: 1, cpuSpeed: 1, reaction: 0, throwDelay: 0, cpuRead: 1.6, tackle: 0 },
-  'all-pro': { defenseSpeed: 1.055, cpuSpeed: 1.035, reaction: -0.055, throwDelay: -0.12, cpuRead: 0.85, tackle: 0.07 },
-}
-
 function seededRandom(seed) {
   const str = String(seed ?? 1)
   let state = 2166136261
@@ -109,7 +105,10 @@ function unitRating(ratings, player, side, key, defaultRating = 74) {
   return clamp(values.find(value => typeof value === 'number') ?? defaultRating, 35, 99)
 }
 
-function makeUnit(formation, team, yard, side, ratings, defense, formationSide, alignment = {}, avatar) {
+function makeUnit(formation, team, yard, side, ratings, defense, formationSide, alignment = {}, avatar, reserved) {
+  const jerseys = rosterJerseys(ratings, reserved)
+  const usedNumbers = new Set(jerseys.values())
+  if (reserved !== undefined) usedNumbers.add(reserved)
   const candidates = rosterMap(ratings)
   const usage = new Map()
   return formation.map(([role, slot, baseX, depth, defaultNumber, receiverIndex]) => {
@@ -131,9 +130,11 @@ function makeUnit(formation, team, yard, side, ratings, defense, formationSide, 
       }
     }
     const z = clamp(yard + preSnapDepth, -8.8, END_LINE - 1)
+    const number = (isAvatar ? reserved : jerseys.get(roster)) ?? availableJersey(defaultNumber, usedNumbers)
+    usedNumbers.add(number)
     const player = {
       id: `${team}-${slot}`, team, role, slot, roster, rosterId: roster?.id, name: roster?.name, isAvatar,
-      number: roster?.number ?? roster?.jerseyNumber ?? defaultNumber, receiverIndex, x, z, y: 0, vx: 0, vz: 0,
+      number, receiverIndex, x, z, y: 0, vx: 0, vz: 0,
       facing: side === 'offense' ? 0 : Math.PI, action: 'stance', actionTimer: 0, cooldown: 0, contact: 0,
       actionProgress: 0, stamina: 1,
       startX: x, startZ: z, goal: null, routeIndex: 0,
@@ -257,18 +258,19 @@ export function createPlay(options = {}) {
   const { id: playId } = concept
   const { id: defenseId } = defense
   const formationSide = options.flip ? -1 : 1
-  const difficulty = difficultySettings[options.difficulty] || difficultySettings.pro
+  const difficulty = difficultyProfile(multiplayer ? undefined : options.difficulty)
   const profile = options.myPlayer
+  const reserved = jerseyNumber(profile?.number)
   const avatar = options.specialTeams || !profile || !Object.hasOwn(avatarSlots, profile.position)
     ? null : { slot: avatarSlots[profile.position], profile }
   const attackAvatar = offense === userTeam && (!options.returnType || profile?.position === 'RB') ? avatar : null
   const defenseAvatar = offense !== userTeam ? avatar : null
   const attackers = makeUnit(offenseFormation, offense, yard, 'offense', options.offenseRatings, defense,
-    formationSide, offensiveAlignments[concept.formation], attackAvatar)
+    formationSide, offensiveAlignments[concept.formation], attackAvatar, offense === userTeam ? reserved : undefined)
   const dbSlots = defense.formation === 'Dime' ? ['will','sam'] : defense.formation === 'Nickel' ? ['sam'] : []
   const defenders = makeUnit(defenseFormation.map(slot=>dbSlots.includes(slot[1])
     ? ['CB',slot[1],slot[2],slot[3]+1.8,slot[4]+6] : slot),
-  otherTeam(offense), yard, 'defense', options.defenseRatings, defense, formationSide, {}, defenseAvatar)
+  otherTeam(offense), yard, 'defense', options.defenseRatings, defense, formationSide, {}, defenseAvatar, offense !== userTeam ? reserved : undefined)
   const tendency=!multiplayer && offense===userTeam?options.defensePlan:null;
   const defensePlan=alignScoutDefense(defenders,attackers,tendency,formationSide,yard)||tendency;
   const players = [...attackers, ...defenders]
@@ -295,7 +297,7 @@ export function createPlay(options = {}) {
   }
   play.routes = makeRoutes(play)
   const readDelay = concept.fake ? 0.38 : playId === 'four-verts' ? 0.32 : 0
-  play.cpuThrowTime = 1.28 + play.random() * 0.74 + readDelay + difficulty.throwDelay
+  play.cpuThrowTime = 1.28 + play.random() * 0.74 + readDelay + (offense === userTeam ? 0 : difficulty.throwDelay)
   return play
 }
 
@@ -1006,6 +1008,7 @@ function decideCpuThrow(play) {
   if (earlyRead && !request) return
   let score = -Infinity
   let target = null
+  const cpuRead = qb.team === play.userTeam ? difficultyProfile().cpuRead : play.difficulty.cpuRead
   for (const player of play.receivers) {
     const range = distance(qb, player)
     const anticipation = clamp(range / 29, 0.32, 1.52)
@@ -1020,7 +1023,7 @@ function decideCpuThrow(play) {
     const calledOpen = request && player.id === play.avatarId && coverage >= 2.15 && range <= 39
     if (earlyRead && !calledOpen) continue
     const candidate = Math.min(coverage, 9) * 1.33 + Math.min(depth, 24) * 0.10
-      - Math.max(0, range - 27) * 0.12 + (play.random() - 0.5) * play.difficulty.cpuRead + (calledOpen ? 3.2 : 0)
+      - Math.max(0, range - 27) * 0.12 + (play.random() - 0.5) * cpuRead + (calledOpen ? 3.2 : 0)
     if (candidate > score) {
       score = candidate
       target = player

@@ -1534,7 +1534,7 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
       const numberScale = .042;
       for (const side of [-1, 1]) {
         for (const [dx, dy, w, h] of glyphRectangles(label)) {
-          part(MODEL.box, [(dx + w * .5) * numberScale * side, 1.327 - (dy + h * .5) * numberScale, side * (pColor.bobov ? .248 : .224)],
+          part(MODEL.box, [(dx + w * .5) * numberScale * -side, 1.327 - (dy + h * .5) * numberScale, side * (pColor.bobov ? .248 : .224)],
             [w * numberScale * .5, h * numberScale * .5, .007], pColor.number, 2);
         }
       }

@@ -28,7 +28,7 @@
       <p>Take the field in real-time 11-on-11 football. Call the plays, control every snap, and build a team worth coming back to.</p>
       <div class="hero-actions">
         <button class="primary-button" id="quick-open">Quick Play <span aria-hidden="true">→</span></button>
-        <button class="outline-button" id="practice-open">Practice</button>
+        <button class="outline-button" id="practice-open">Practice</button><div id="home-difficulty"></div>
       </div>
     </div>
   </section>
@@ -58,6 +58,8 @@
     <span id="online-status" class="online-status" role="status" hidden></span>
     <div id="game-context" class="game-context" aria-live="polite"></div>
     <div id="game-status" class="game-status" role="status" hidden></div>
+    <div id="player-labels" class="player-labels" aria-hidden="true"></div>
+    <div id="controlled-player" class="controlled-player" hidden></div>
     <div id="rx-labels" class="rx-labels"></div>
     <div id="input-host" class="input-host"></div>
     <div id="kick-meter" class="kick-meter" hidden></div>

@@ -205,3 +205,23 @@ button:disabled{cursor:default;opacity:.47}
   .play-browse .play-panel-tabs button,.play-formation{min-height:28px}
   .play-browse{margin-bottom:4px}
 }
+
+.difficulty-picker{display:inline-grid;gap:4px;align-items:center;font-size:.78rem;font-weight:800}
+.difficulty-picker select{background:#101725;border:1px solid #586476;border-radius:4px;padding:6px 8px;font-size:.85rem}
+.hero-actions .difficulty-picker,.fo-buttons .difficulty-picker,.career-panel>.difficulty-picker{display:inline-flex;gap:8px}
+.hero-actions .difficulty-picker{min-height:43px;padding-inline:8px}
+.career-panel>.difficulty-picker{margin:0 12px 8px 0}
+.app-dialog .difficulty-description{font-size:.78rem;margin:-7px 0 1px}
+.pause-difficulty-note{font-size:.73rem;color:var(--muted)}
+.match-lineup{font-size:.83rem}
+.match-lineup>div{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.match-lineup h3{margin:8px 0 3px}
+.match-lineup ul{margin:0;padding:0;list-style:none;color:#c9d4e3;line-height:1.4}
+.player-labels{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden}
+.player-label{position:absolute;top:0;left:0;height:14px;line-height:14px;padding:0 2px;color:#e7f6ff;background:#111d2ce8;border-left:2px solid #87c6f6;border-radius:3px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;font-weight:750;font-variant-numeric:tabular-nums}
+.player-label[data-team="away"]{background:#281d16ea;color:#fff2d9;border-color:#f3b66e}
+.player-label[data-priority="1"]{outline:1px solid #ffe28c}
+.player-label[data-priority="2"]{outline:1px solid var(--lime);color:#f1ffc9;font-weight:900}
+.controlled-player{position:absolute;z-index:4;top:39px;left:10px;background:#101624ed;border-left:2px solid var(--lime);border-radius:3px;color:#f1ffc9;padding:4px 6px;font-size:.71rem;font-weight:850;pointer-events:none}
+@media(max-width:640px){.player-label{font-size:9px}.controlled-player{top:35px;left:7px}}
+.player-label-leader{position:absolute;top:0;left:0;height:1px;background:#dae7f58a;transform-origin:left}

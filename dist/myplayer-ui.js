@@ -1,3 +1,4 @@
+import { difficultySelect } from './difficulty.js';
 import {
   CAREER_POSITIONS, COLLEGE_PROGRAMS, COMBINE_EVENTS, CAREER_INTERVIEWS,
   createCareer, loadCareer, saveCareer, careerFixture, careerPlayer, recordCareerGame,
@@ -45,7 +46,7 @@ export function careerStatSummary(position, stats) {
   return metrics(statList(position, stats));
 }
 
-export function createMyPlayerHub(root, { onExit, onPlay, toast }) {
+export function createMyPlayerHub(root, { onExit, onPlay, toast, getDifficulty = () => undefined }) {
   let career = loadCareer();
   let draftReveal = Boolean(career?.draft && !career.draftNightViewed);
   let picksRevealed = 0;
@@ -127,7 +128,7 @@ export function createMyPlayerHub(root, { onExit, onPlay, toast }) {
       '</p><h1>' + escape(title) + '</h1><p>' + (college ? 'One full rivalry game. Scouts are watching every quarter.' : 'Take the field and build your season.') +
       '</p></div></section><section class="career-panel"><h2>Matchup</h2><div class="career-matchup"><strong>' +
       escape(programName(yourTeam)) + '</strong><span>' + (upcoming.userTeam === 'home' ? 'vs' : 'at') + '</span><strong>' +
-      escape(programName(opponent)) + '</strong></div>' + controlPicker() + action('play', college ? 'Play college finale' : 'Play game') + '</section>';
+      escape(programName(opponent)) + '</strong></div>' + controlPicker() + difficultySelect(getDifficulty(),{persistent:true}) + action('play', college ? 'Play college finale' : 'Play game') + '</section>';
   }
 
   function projection() {
