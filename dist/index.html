@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0d14">
+<meta name="description" content="Take the field in 11-on-11 football or build a franchise across seasons.">
+<title>Gridiron Dynasty</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./controls.css">
+<link rel="stylesheet" href="./frontoffice.css">
+<link rel="stylesheet" href="./myplayer.css">
+<link rel="stylesheet" href="./online.css">
+</head>
+<body>
+<main id="home" class="view home">
+  <header class="site-header">
+    <button class="brand" data-home aria-label="Gridiron Dynasty home"><span class="brand-mark" aria-hidden="true">GD</span><span>GRIDIRON <strong>DYNASTY</strong></span></button>
+    <button class="outline-button" id="settings-open">Settings</button>
+  </header>
+  <section class="starting-roster" aria-label="Starting roster">
+    <div><h2>Starting roster</h2><p id="roster-status" aria-live="polite">Fictional rosters selected</p></div>
+    <div class="roster-menu-actions"><button class="primary-button" id="roster-open">Import current NFL roster</button><button class="outline-button" id="roster-options">Import a stats file</button></div>
+  </section>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-body">
+      <h1 id="hero-title">Gridiron<br><em>Dynasty</em></h1>
+      <p>Take the field in real-time 11-on-11 football. Call the plays, control every snap, and build a team worth coming back to.</p>
+      <div class="hero-actions">
+        <button class="primary-button" id="quick-open">Quick Play <span aria-hidden="true">→</span></button>
+        <button class="outline-button" id="practice-open">Practice</button>
+      </div>
+    </div>
+  </section>
+  <div class="mode-grid">
+  <button class="mode-card" id="myplayer-open"><span class="mode-icon" aria-hidden="true">★</span><span class="mode-copy"><strong>MyPlayer</strong><span>Play your college finale, earn your draft spot, and start your pro career.</span></span><span class="mode-arrow" aria-hidden="true">›</span></button>
+  <button class="mode-card" id="franchise-open"><span class="mode-icon" aria-hidden="true">▤</span><span class="mode-copy"><strong>Franchise</strong><span>Manage an existing club or start an expansion team.</span></span><span class="mode-arrow" aria-hidden="true">›</span></button>
+  <button class="mode-card" id="online-open"><span class="mode-icon" aria-hidden="true">↔</span><span class="mode-copy"><strong>Head to Head</strong><span>Share an invite link and play a live game against a friend.</span></span><span class="mode-arrow" aria-hidden="true">›</span></button>
+  </div>
+</main>
+<main id="online-lobby" class="view online-lobby" hidden></main>
+<main id="myplayer" class="view career" hidden></main>
+<main id="office" class="view office" hidden></main>
+<main id="game" class="view game" hidden>
+  <div class="game-top">
+    <button class="brand game-brand" id="game-home" aria-label="Leave match"><span class="brand-mark" aria-hidden="true">GD</span></button>
+    <div id="scorebug" class="scorebug" aria-label="Game score">
+      <div class="score-team" id="away-score"><strong></strong><span>0</span></div>
+      <div class="score-center"><strong id="game-clock">1:30</strong><span id="game-quarter">Q1</span></div>
+      <div class="score-team" id="home-score"><span>0</span><strong></strong></div>
+    </div>
+    <div class="game-tools"><button id="game-camera" aria-label="Change camera">CAM</button><button id="game-pause" aria-label="Pause match">II</button></div>
+  </div>
+  <div id="field-wrap" class="field-wrap">
+    <canvas id="field" aria-label="Three-dimensional football field"></canvas>
+    <span id="venue-label" class="venue-label"></span>
+    <span id="career-on-field" class="career-on-field" hidden></span>
+    <span id="online-status" class="online-status" role="status" hidden></span>
+    <div id="game-context" class="game-context" aria-live="polite"></div>
+    <div id="game-status" class="game-status" role="status" hidden></div>
+    <div id="rx-labels" class="rx-labels"></div>
+    <div id="input-host" class="input-host"></div>
+    <div id="kick-meter" class="kick-meter" hidden></div>
+    <div id="play-tools" class="play-tools" hidden><button id="play-audible" class="mini-button">Audible</button><button id="play-flip" class="mini-button">Flip play</button></div>
+    <div id="game-hint" class="game-hint control-guide"></div>
+    <div id="field-warning" class="field-warning" hidden></div>
+  </div>
+  <section id="play-panel" class="play-panel" aria-label="Play calling" hidden></section>
+  <section id="match-final" class="match-final" aria-label="Final score" hidden></section>
+</main>
+<dialog id="app-dialog" class="app-dialog"></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

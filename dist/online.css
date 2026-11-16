@@ -1,0 +1,30 @@
+@media (min-width:721px) {
+  .mode-grid { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+#online-open .mode-icon { color:#a5e0ff; border-color:#5a83a0 }
+.online-lobby { max-width:760px; padding:0 clamp(13px,4vw,40px) 40px; margin:auto }
+.online-lobby .site-header { height:66px }
+.online-panel {
+  border:1px solid #405574; border-radius:8px; padding:clamp(16px,4vw,30px);
+  background:linear-gradient(135deg,#1a2a3d,#141d2c 70%);
+}
+.online-panel h1 { font:900 clamp(2.4rem,8vw,5rem)/.92 var(--display); text-transform:uppercase; margin:0 0 12px }
+.online-panel p { color:#c4d1e1; line-height:1.45; margin:0 0 14px }
+.online-panel .online-error { color:#ffc5a8 }
+.online-form { display:grid; gap:12px }
+.online-form label { display:grid; gap:5px; min-width:0; font-size:.8rem; font-weight:800 }
+.online-form select,.online-form input {
+  min-width:0; width:100%; min-height:44px; padding:7px 8px; background:#0e1928;
+  border:1px solid #657b96; border-radius:4px;
+}
+.online-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px }
+.online-link { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px }
+.online-link input { font-size:.86rem }
+.online-form .primary-button { justify-self:start }
+.online-status {
+  position:absolute; z-index:4; right:9px; bottom:37px; color:#cbecff;
+  background:#112032ea; border:1px solid #5d839c; border-radius:4px; padding:5px 7px;
+  font-size:.71rem; font-weight:800; pointer-events:none;
+}
+@media(pointer:coarse),(max-width:520px) { .online-status { top:76px; bottom:auto } }
+.game[data-online="true"] .gd-pad[data-pad="defense-ready"] .gd-primary { display:none }
