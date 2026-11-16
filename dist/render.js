@@ -13,6 +13,9 @@ const AVATAR_BLUE = [0.39, 0.91, 1.00];
 const BOBOV = 'bobov';
 const COAT = [.118, .123, .151];
 const FUR = [.31, .183, .105];
+const AWAY_BEKISHE = [.89, .72, .42];
+const BEKISHE_STRIPE = [.43, .28, .115];
+const STRIPED_SILK = 7;
 const TAU = Math.PI * 2;
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -143,6 +146,7 @@ const STATIC_VERT = `
 const MODEL_VERT = `
   attribute vec3 aPosition, aNormal;
   attribute vec4 aRowX, aRowY, aRowZ, aColor;
+  varying float vCoatX;
   uniform mat4 uView;
   varying vec3 vWorld, vNormal, vColor;
   varying float vMaterial;
@@ -157,16 +161,18 @@ const MODEL_VERT = `
     vNormal = columns * aNormal;
     vColor = aColor.rgb;
     vMaterial = aColor.a;
+    vCoatX = aPosition.x;
     gl_Position = uView * vec4(vWorld, 1.0);
   }
 `;
-const FRAG = (scenery = false) => `
+const FRAG = (scenery = false, playerModel = false) => `
   precision highp float;
   uniform vec3 uEye;
   uniform float uWarmth;
   varying vec3 vWorld, vNormal, vColor;
   varying float vMaterial;
   ${scenery ? sceneryCutawayShader : ''}
+  ${playerModel ? 'varying float vCoatX;' : ''}
   void main() {
     float material = mod(vMaterial, 10.0);
     ${scenery ? `if (vMaterial >= 10.0) {
@@ -200,6 +206,13 @@ const FRAG = (scenery = false) => `
       float variation = fract(sin(dot(fibers, vec3(12.91, 53.17, 78.24))) * 43758.55);
       c *= 0.82 + 0.32 * variation;
     }
+    ${playerModel ? `if (material > 6.5 && material < 7.5) {
+      float edge = abs(fract(vCoatX * 2.6 + 0.5) - 0.5);
+      vec3 stripes = mix(vec3(${BEKISHE_STRIPE.join(', ')}), vColor, smoothstep(0.07, 0.17, edge));
+      float strength = 1.0 - smoothstep(38.0, 78.0, distanceToEye);
+      c = mix(vColor, stripes, strength * 0.88) * shade;
+      c += vec3(0.11, 0.08, 0.04) * pow(max(dot(n, light), 0.0), 9.0);
+    }` : ''}
     c *= mix(vec3(1.0), vec3(1.14, 1.02, 0.90), uWarmth);
     c += vec3(0.024, 0.014, 0.003) * uWarmth;
     float fog = smoothstep(72.0, 243.0, distanceToEye) * 0.75;
@@ -391,9 +404,31 @@ function venueArchitecture(venue, palette, drawSolid, drawPanel) {
         solid(x, 19.9, z - side * .90, .13, 4.02, .17, darkOak);
         solid(x, 19.9, z - side * .90, 3.6, .13, .17, darkOak);
       }
-      solid(side * 57.3, 16.4, 50, .78, 18.8, 170, plaster);
-      solid(side * 56.82, 11.04, 50, .35, 2.2, 169, darkOak);
-      solid(side * 56.84, 22.2, 50, .67, .44, 170, oak);
+      // Separate wall bays keep their windows and trim aligned in Canvas depth order.
+      for (let bay = 0; bay < 17; bay++) {
+        const z = -30 + bay * 10;
+        solid(side * 57.3, 16.4, z, .78, 18.8, 10, plaster);
+        solid(side * 56.82, 11.06, z, .35, 4.2, 10, darkOak);
+        solid(side * 56.56, 13.24, z, .22, .24, 10, oak);
+        solid(side * 56.56, 22.2, z, .42, .44, 10, oak);
+        solid(side * 56.56, 11.05, z - 4.9, .18, 4.15, .16, oak);
+        solid(side * 56.63, 17.80, z, .44, 6.25, 3.32, oak);
+        solid(side * 56.37, 17.80, z, .14, 5.89, 2.94, tint(windowColor, accent, .48), 2);
+        solid(side * 56.26, 17.80, z, .16, 5.93, .112, darkOak);
+        for (const y of [16.8, 18.9]) solid(side * 56.26, y, z, .16, .11, 2.97, darkOak);
+        solid(side * 56.22, 14.68, z, .52, .18, 3.48, oak);
+      }
+    }
+    const brass = [.46, .291, .122];
+    for (let z = -17; z <= 119; z += 22) {
+      for (const x of [-18, 18]) {
+        solid(x, 22.7, z, .065, 4.4, .065, brass, 10);
+        solid(x, 20.41, z, 2.85, .13, .94, brass, 10);
+        solid(x, 20.30, z, 2.74, .12, .82, darkOak, 10);
+        for (const arm of [-1, 0, 1]) {
+          solid(x + arm * .94, 20.10, z, .54, .28, .58, [1, .83, .53], 12);
+        }
+      }
     }
     for (let z = -27; z < 134; z += 11) {
       solid(0, roofY - .68, z, 115, 1.45, .85, oak, 10);
@@ -725,8 +760,8 @@ function scenery(home, away, venue, palette, capture) {
         for (let section = 0; section < 4; section++) {
           const left = -span / 2 + section * (block + 3);
           const center = left + block * .5;
-          for (let row = 0; row < 13; row++) {
-            const depth = start + (row + 1) * 1.28;
+          for (let row = 0; row < 12; row++) {
+            const depth = start + (row + 1) * 1.33;
             const height = 1.78 + row * .82;
             shape(depth, height - .105, center, 1.16, .21, block, tint(slats, WHITE, row % 2 ? .055 : .12));
             shape(depth - .55, height - .20, center, .105, .26, block, slats, 2);
@@ -737,7 +772,7 @@ function scenery(home, away, venue, palette, capture) {
             shape(depth + .47, height + .19, left, .12, .83, .11, iron);
             const offset = row % 2 ? .25 : 0;
             const forward = sideline ? [-side, 0] : [0, -side];
-            for (let p = left + .45 + offset; p < left + block - .30; p += .59) {
+            for (let p = left + .45 + offset; p < left + block - .30; p += .68) {
               if (random() < .035) continue;
               const along = p + (random() - .5) * .23;
               const feet = depth + (random() - .5) * .26;
@@ -838,7 +873,7 @@ function playerCameraTarget(play, avatar, context, aspect, preSnap) {
   };
 }
 
-function cameraTarget(play, mode, aspect) {
+function cameraTarget(play, mode, aspect, bobovHome) {
   const center = play.lineOfScrimmage ?? play.yard ?? 35;
   const players = play.players || [];
   const ball = play.ball;
@@ -853,7 +888,7 @@ function cameraTarget(play, mode, aspect) {
       const z = flying ? clamp(ball.z,center-7,108) : center-3;
       const x = flying ? clamp(ball.x * .30,-10,10) : 0;
       return {
-        eye:[x-8,11.5+wide+(flying?6:0),z-18-wide*.7],
+        eye:[x-8,11.5+wide+(flying?6:0),z-(bobovHome?16.5:18)-wide*.7],
         center:[x,flying?Math.min(9,ball.y*.50):.9,mix(z+7,110,flying ? .31 : .13)],
         fov:1.05+wide*.012,
       };
@@ -861,7 +896,9 @@ function cameraTarget(play, mode, aspect) {
     const z = flying ? clamp(ball.z, 28, 103) : center;
     const x = flying ? clamp(ball.x * .65, -22, 22) : 0;
     const wide = clamp((1.15-aspect)*13,0,14);
-    return {eye:[x-2,19+wide+(flying?6:0),z-27-wide],center:[x,flying?5:0,z+(flying?9:20)],fov:1.04+wide*.014};
+    const approach = bobovHome ? (flying ? 2 : 4.7) : 0;
+    return {eye:[x-2,19+wide+(flying?6:0)-approach*.65,z-27-wide+approach],
+      center:[x,flying?5:0,z+(flying?9:20)],fov:1.04+wide*.014};
   }
   const throwing = Boolean(ball?.flight) && !carrier;
   const target = players.find(p => p.id === ball?.targetId);
@@ -898,12 +935,13 @@ function cameraTarget(play, mode, aspect) {
   const moveUp = clamp(Math.abs(focus.vz || 0) / 8, 0, 1);
   const x = focusX;
   const z = focusZ;
-  const height = 15.3 + stretch * .80 + zoom * .70 + moveUp * 1.25;
-  const distance = 24.2 + stretch * 1.04 + zoom * .91 + moveUp;
+  const close = bobovHome ? 1 - portrait * .43 : 0;
+  const height = 15.3 + stretch * .80 + zoom * .70 + moveUp * 1.25 - close * 2.9;
+  const distance = 24.2 + stretch * 1.04 + zoom * .91 + moveUp - close * 5.4;
   return {
     eye: [x - direction * 1.05, height, z - direction * distance],
     center: [x * .90, 1.28 - portrait * .55, z + direction * (7.5 + zoom * .35)],
-    fov: 1.01 + portrait * .43,
+    fov: 1.01 + portrait * .43 + close * (portrait * .14 - .04),
   };
 }
 
@@ -992,11 +1030,13 @@ function palette(team, away) {
   const primary = color(team?.primary, away ? [0.77, .29, .27] : [0.16, .51, .66]);
   const secondary = color(team?.secondary, away ? [.25, .12, .18] : [.10, .19, .31]);
   const bobov = team?.id === BOBOV;
-  const jersey = bobov ? COAT : away ? tint(WHITE, primary, .11) : tint(primary, [0.26, .50, .54], .13);
-  const number = bobov ? tint(secondary, WHITE, .28) : away ? tint(primary, DARK, .45) : WHITE;
+  const awayBekishe = bobov && away;
+  const jersey = awayBekishe ? AWAY_BEKISHE : bobov ? COAT :
+    away ? tint(WHITE, primary, .11) : tint(primary, [0.26, .50, .54], .13);
+  const number = awayBekishe ? DARK : bobov ? tint(secondary, WHITE, .28) : away ? tint(primary, DARK, .45) : WHITE;
   const pants = bobov ? [.079, .087, .112] :
     away ? tint(primary, [0.33, .39, .47], .58) : tint(secondary, [.56, .63, .70], .44);
-  return { primary, secondary, jersey, number, pants, bobov };
+  return { primary, secondary, jersey, number, pants, bobov, awayBekishe };
 }
 
 function bodyType(role) {
@@ -1380,9 +1420,10 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
       append(MODEL.box, marker, [.155, .155, .020], AVATAR_BLUE, 2, diamond);
     }
 
+    const coatMaterial = pColor.awayBekishe ? STRIPED_SILK : 4;
     part(MODEL.round, [0, .99, 0], [.28, .21, .185], pColor.pants);
-    part(MODEL.round, [0, 1.23, .015], [.34, .34, .205], pColor.jersey, 4);
-    part(MODEL.round, [0, 1.47, .015], [.36, .16, .225], pColor.jersey, 4);
+    part(MODEL.round, [0, 1.23, .015], [.34, .34, .205], pColor.jersey, coatMaterial);
+    part(MODEL.round, [0, 1.47, .015], [.36, .16, .225], pColor.jersey, coatMaterial);
     part(MODEL.round, [0, 1.57, .001], [.115, .11, .11], pColor.bobov ? WHITE : DARK);
     if (pColor.bobov) {
       const hair = tint(FUR, DARK, .62 + (initial % 4) * .06);
@@ -1394,7 +1435,8 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
       part(MODEL.round, [0, 1.50, .226], [.075, .105, .013], WHITE, 2);
       part(MODEL.round, [0, 1.128, .155], [.310, .043, .082], DARK, 4);
       for (const side of [-1, 1]) {
-        limb(upper([side * .095, 1.58, .195]), upper([side * .027, 1.431, .234]), .029, .018, COAT, 4);
+        limb(upper([side * .095, 1.58, .195]), upper([side * .027, 1.431, .234]), .029, .018,
+          pColor.awayBekishe ? BEKISHE_STRIPE : COAT, 4);
         if (!low) {
           limb(upper([side * .133, 1.82, .059]), upper([side * .133, 1.689, .109]), .024, .029, hair);
           part(MODEL.round, [side * .126, 1.687, .124], [.026, .029, .026], hair);
@@ -1456,16 +1498,16 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
       }
       limb(thigh, knee, .130 * dimensions[0], .132 * dimensions[2], pColor.pants, 4);
       limb(knee, ankle, .083 * dimensions[0], .087, pColor.pants);
-      limb(tint(knee, ankle, .55), ankle, .082 * dimensions[0], .087, pColor.bobov ? DARK : WHITE);
+      limb(tint(knee, ankle, .55), ankle, .082 * dimensions[0], .087, pColor.bobov && !pColor.awayBekishe ? DARK : WHITE);
       append(MODEL.round, add(ankle,add(scale(legs[2],.075),[0,-.039,0])), [.088, .074, .178], [0.033, .044, .063], 3, legs);
       if (pColor.bobov) {
         // Split coat tails stay attached to the hip and sway with the animated leg.
         const waist = upper([side * .137, 1.137, -.09]);
         const hem = add(tint(thigh, knee, .83), scale(facing[2], -.16 + wave * stride * .035));
-        limb(waist, hem, .192 * dimensions[0], .085, COAT, 4);
-        part(MODEL.round, [side * .282, 1.44, -.002], [.132, .114, .154], COAT, 4);
+        limb(waist, hem, .192 * dimensions[0], .085, pColor.jersey, coatMaterial);
+        part(MODEL.round, [side * .282, 1.44, -.002], [.132, .114, .154], pColor.jersey, coatMaterial);
       } else {
-        part(MODEL.round, [side * .294, 1.448, .008], [.164, .174, .208], pColor.jersey, 4);
+        part(MODEL.round, [side * .294, 1.448, .008], [.164, .174, .208], pColor.jersey, coatMaterial);
         part(MODEL.round, [side * .369, 1.389, .012], [.100, .096, .162], pColor.primary, 4);
       }
       const hand = animation.arms?.[side === -1 ? 0 : 1] ??
@@ -1481,8 +1523,8 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
         const gap = Math.hypot(p.x-ball.x,p.z-ball.z);
         if (gap < .92) wrist = tint(wrist,spot,1-ease((gap-.42)/.50));
       }
-      limb(shoulder, elbow, .092 * dimensions[0], .092, pColor.bobov ? COAT : skin, pColor.bobov ? 4 : 0);
-      limb(elbow, wrist, .068 * dimensions[0], .069, pColor.bobov ? COAT : skin, pColor.bobov ? 4 : 0);
+      limb(shoulder, elbow, .092 * dimensions[0], .092, pColor.bobov ? pColor.jersey : skin, pColor.bobov ? coatMaterial : 0);
+      limb(elbow, wrist, .068 * dimensions[0], .069, pColor.bobov ? pColor.jersey : skin, pColor.bobov ? coatMaterial : 0);
       if (pColor.bobov) limb(tint(elbow, wrist, .85), wrist, .056, .062, WHITE);
       append(MODEL.round,wrist,[.077,.082,.073],pColor.bobov ? skin : WHITE,0,facing);
     }
@@ -1553,7 +1595,7 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
 function meshRenderer(canvas, gl) {
   const instancing = gl.getExtension('ANGLE_instanced_arrays');
   const ground = compile(gl, STATIC_VERT, FRAG(true), ['aPosition', 'aNormal', 'aColor', 'aMaterial']);
-  const model = compile(gl, MODEL_VERT, FRAG(), ['aPosition', 'aNormal', 'aRowX', 'aRowY', 'aRowZ', 'aColor']);
+  const model = compile(gl, MODEL_VERT, FRAG(false, true), ['aPosition', 'aNormal', 'aRowX', 'aRowY', 'aRowZ', 'aColor']);
   const crowd = compile(gl, bobovCrowdVertex, FRAG(), ['aPosition', 'aColor', 'aArm', 'aFan', 'aPose']);
   const crowdMeshes = instancing ? [false, true].map(detail => [0, 1].map(style => {
     const data = bobovFanMesh(style, detail);
@@ -2124,7 +2166,16 @@ function canvasRenderer(canvas) {
         const radiusX = Math.sqrt(Math.max(.36,(xx+yy+spread)/2));
         const radiusY = Math.sqrt(Math.max(.36,(xx+yy-spread)/2));
         const angle = .5*Math.atan2(2*xy,xx-yy);
-        solids.push({ depth: center.depth, center, radiusX, radiusY, angle, fill: css(rgb, material >= 2 ? 1 : .93) });
+        let stripes;
+        if (material === STRIPED_SILK && center.depth < 58 && Math.min(radiusX, radiusY) > 1.2) {
+          const side = dot(sub(state.view.eye, point), axes[2]) > 0 ? 1 : -1;
+          stripes = [-.72, -.36, 0, .36, .72].map(x => {
+            const surface = Math.sqrt(1 - x * x);
+            return [convert([x, -surface * .69, side * surface * .67]),
+              convert([x, surface * .69, side * surface * .67])];
+          });
+        }
+        solids.push({ depth: center.depth, center, radiusX, radiusY, angle, stripes, fill: css(rgb, material >= 2 ? 1 : .93) });
       }, stadiumPalette);
       solids.sort((a, b) => b.depth - a.depth);
       for (const item of solids) {
@@ -2134,6 +2185,16 @@ function canvasRenderer(canvas) {
         ctx.ellipse(center.x, center.y, radiusX, radiusY, angle, 0, TAU);
         ctx.fillStyle = item.fill;
         ctx.fill();
+        if (item.stripes) {
+          ctx.beginPath();
+          for (const [a, b] of item.stripes) {
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+          }
+          ctx.strokeStyle = css(BEKISHE_STRIPE);
+          ctx.lineWidth = clamp(Math.min(radiusX, radiusY) * .12, .5, 1.5);
+          ctx.stroke();
+        }
       }
     },
     destroy() {},
@@ -2172,7 +2233,7 @@ export function createRenderer(canvas) {
       const now = performance.now();
       const aspect = rect.width / rect.height;
       const mode = settings.camera || 'madden';
-      const elapsed = cameraStep(state, cameraTarget(play, mode, aspect), now, aspect, mode, play, Boolean(settings.replay));
+      const elapsed = cameraStep(state, cameraTarget(play, mode, aspect, settings.home?.id === BOBOV), now, aspect, mode, play, Boolean(settings.replay));
       if (!lost) engine.frame(play, settings, state, elapsed, now);
     },
     project(x, y, z) { return projection(state, x, y, z); },

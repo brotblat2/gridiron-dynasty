@@ -111,3 +111,23 @@ test('crowd gestures share a beat and cheering responds to touchdowns', () => {
   assert.equal(crowdResponse({ result: { type: 'touchdown' } }), 1);
   assert.equal(crowdResponse({ result: { returnTouchdown: true } }), 1);
 });
+
+test('the Bobov home default puts the controlled player closer on desktop and mobile', () => {
+  for (const [width, height] of sizes) {
+    const play = createPlay({ yard: 44, seed: 7 });
+    const point = [play.qb.x, 1.25, play.qb.z];
+    const bobov = projectionRenderer(width, height);
+    const standard = projectionRenderer(width, height);
+    bobov.render(play, { home, away });
+    standard.render(play, { home: away, away: home });
+    assertFramed(bobov, play, width, height, 'closer Bobov view');
+    assert.ok(bobov.project(...point).depth < standard.project(...point).depth * .94);
+    if (width < height) {
+      for (const slot of ['x', 'z']) {
+        const receiver = play.playerById['home-' + slot];
+        const projected = bobov.project(receiver.x, 2.52, receiver.z);
+        assert.ok(projected.visible && projected.x > 0 && projected.x < width);
+      }
+    }
+  }
+});

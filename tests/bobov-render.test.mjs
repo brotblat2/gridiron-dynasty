@@ -6,7 +6,7 @@ import { createPlay } from '../dist/sim.js';
 const bobov = { id: 'bobov', abbr: 'BOB', primary: '#222c43', secondary: '#e8dbbd' };
 
 function canvasFrame(home, away, quality) {
-  const paint = { hats: 0, fanHats: 0 };
+  const paint = { hats: 0, fanHats: 0, goldCoats: 0, stripes: 0 };
   const gradient = { addColorStop() {} };
   let ellipse = false;
   const context = {
@@ -19,12 +19,13 @@ function canvasFrame(home, away, quality) {
     lineTo() {},
     closePath() {},
     rect() {},
-    stroke() {},
+    stroke() { if (this.strokeStyle === 'rgb(110 71 29)') paint.stripes++; },
     ellipse() { ellipse = true; },
     fill() {
       const rgb = /rgb\((\d+) (\d+) (\d+)\)/.exec(this.fillStyle);
       if (!rgb) return;
       const [r, g, b] = rgb.slice(1).map(Number);
+      if (ellipse && r === 227 && g === 184 && b === 107) paint.goldCoats++;
       if (r >= 65 && r <= 112 && g >= 34 && g <= 75 && b >= 19 && b <= 52) {
         paint[ellipse ? 'fanHats' : 'hats']++;
       }
@@ -50,4 +51,14 @@ test('the Bobov home venue draws dressed fans in the Canvas fallback', () => {
   const bobovHome = canvasFrame({ ...bobov, venue: { roof: 'dome' } }, {}, 'high');
   const bobovAway = canvasFrame({}, bobov, 'high');
   assert.ok(bobovHome.fanHats > bobovAway.fanHats + 100);
+});
+
+test('Bobov wears the striped gold bekishe only when playing away', () => {
+  for (const quality of ['high', 'low']) {
+    const bobovAway = canvasFrame({}, bobov, quality);
+    const bobovHome = canvasFrame(bobov, {}, quality);
+    assert.ok(bobovAway.goldCoats > 50 && bobovAway.stripes > 20);
+    assert.equal(bobovHome.goldCoats, 0);
+    assert.equal(bobovHome.stripes, 0);
+  }
 });
