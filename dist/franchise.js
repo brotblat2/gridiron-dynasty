@@ -56,15 +56,8 @@ export const CITIES = [
 export const BOBOV_BALLERZ = cityRecord([
   'bobov', 'Bobov', 'Ballerz', 'BOB', '#222c43', '#e8dbbd', 'Boro Park Grounds', 'Brooklyn',
 ]);
-export const BRESLOV_TEAM = cityRecord([
-  'breslov', 'Uman', 'Breslov', 'BRV', '#1769df', '#f4c543', 'Uman Celebration Grounds', 'Community',
-]);
-export const HILLTOP_YOUTH = cityRecord([
-  'hilltop-youth', 'Hilltop', 'Youth', 'HTY', '#5b7040', '#c9874d', 'Judean Ridge Field', 'Community',
-]);
-export const COMMUNITY_TEAMS = [BOBOV_BALLERZ, BRESLOV_TEAM, HILLTOP_YOUTH];
-export const EXPANSION_TEAMS = [...CITIES, ...COMMUNITY_TEAMS];
-const expansionChoices = selectedId => COMMUNITY_TEAMS.some(team => team.id === selectedId) ? EXPANSION_TEAMS : CITIES;
+export const EXPANSION_TEAMS = [...CITIES, BOBOV_BALLERZ];
+const expansionChoices = selectedId => selectedId === BOBOV_BALLERZ.id ? EXPANSION_TEAMS : CITIES;
 
 export const BASE_TEAMS = [
   ['new-york', 'New York', 'Gothams', 'NYG', '#223979', '#db3d42', 'Hudson Field'],
@@ -301,7 +294,7 @@ export function createFranchise({ cityId = null, seed = Date.now(), rosterSeed =
     const rival = drawCity();
     const cities = [selected, rival, drawCity(), drawCity()];
     const pending = [];
-    // Eight expansion slots are drawn from the selected team's expansion pool across both waves.
+    // The two waves add four clubs each. Choosing Bobov leaves one international club out.
     while (pending.length < 4) pending.push(drawCity().id);
     for (const [index, city] of cities.entries()) {
       const conference = index < 2 ? 'A' : 'B';
@@ -1216,10 +1209,6 @@ export function matchTeam(team) {
 
 export function bobovMatchTeam(seed = 'shared-roster') {
   return matchTeam(buildTeam(BOBOV_BALLERZ, seed));
-}
-
-export function communityMatchTeams(seed = 'shared-roster') {
-  return COMMUNITY_TEAMS.map(identity => matchTeam(buildTeam(identity, seed)));
 }
 
 const STAT_KEYS = new Set(['passAttempts', 'completions', 'passYards', 'passTDs', 'interceptions', 'rushAttempts', 'rushYards', 'rushTDs', 'targets', 'receptions', 'recYards', 'recTDs', 'tackles', 'sacks', 'defensiveInterceptions', 'fumbles', 'fumbleRecoveries', 'returns', 'returnYards', 'returnTDs']);

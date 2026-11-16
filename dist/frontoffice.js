@@ -127,7 +127,7 @@ export function createFrontOffice(container, { onPlay, onExit, getDifficulty = (
     const savedClub = saved && league.getUserTeam(saved);
     const modes = [
       ['Existing club', 'Take charge of one of the 32 clubs. Set your depth chart, manage the cap, and build through trades and the draft.', 'Choose a club', 'standard'],
-      ['Expansion', 'Start a community club or an international team and build your roster through the veteran and rookie drafts.', 'Choose a club', 'expansion'],
+      ['Expansion', 'Start the Bobov Ballerz or an international club and build your roster through the veteran and rookie drafts.', 'Choose a club', 'expansion'],
       ['Fantasy draft', 'Redraft the active rosters of all 32 original teams in a 53-round snake draft.', 'Choose a club', 'fantasy'],
     ];
     const resume = savedClub
