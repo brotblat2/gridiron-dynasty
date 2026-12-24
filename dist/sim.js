@@ -209,6 +209,146 @@ export function changePlayAtLine(play, id, team = play.userTeam) {
   return true
 }
 
+export function sendMotion(play, team = play.userTeam) {
+  if (play.phase !== 'pre' || play.offense !== team || !humanTeam(play, team) || play.motion?.active) return false
+  const candidates = ['slot', 'z', 'te', 'x'].map(s => play.attackers.find(p => p.slot === s)).filter(Boolean)
+  const mover = candidates.find(p => !p.motioned) || candidates[0]
+  if (!mover) return false
+  const targetX = clamp(-mover.x * 0.78, -21.5, 21.5)
+  if (Math.abs(targetX - mover.x) < 3) return false
+  let tracker = null
+  if (play.defense.man) {
+    tracker = play.defenders.find(d => manTargets[d.slot] === mover.receiverIndex && !play.defense.rush?.includes(d.slot))
+  }
+  play.motion = {
+    active: true, playerId: mover.id, fromX: mover.x, toX: targetX,
+    z: Math.min(mover.z, play.yard - 1.15), elapsed: 0, duration: 0.72,
+    defenderId: tracker?.id || null, defenderFromX: tracker?.x ?? 0,
+  }
+  mover.motioned = true
+  showEvent(play, `${mover.name?.split(' ').at(-1) || mover.role} in motion`)
+  return true
+}
+
+export function stepPreSnapMotion(play, dt) {
+  const m = play?.motion
+  if (!m || !m.active) return
+  const mover = play.playerById[m.playerId]
+  if (!mover) { m.active = false; return }
+  m.elapsed = Math.min(m.duration, m.elapsed + dt)
+  const t = m.elapsed / m.duration
+  const smooth = t * t * (3 - 2 * t)
+  const nextX = m.fromX + (m.toX - m.fromX) * smooth
+  mover.vx = (nextX - mover.x) / Math.max(0.01, dt)
+  mover.vz = 0
+  mover.x = nextX
+  mover.z = m.z
+  mover.startX = nextX
+  mover.startZ = m.z
+  mover.facing = Math.sign(m.toX - m.fromX) * (Math.PI / 2)
+  mover.action = t < 1 ? 'run' : 'stance'
+  if (m.defenderId) {
+    const def = play.playerById[m.defenderId]
+    if (def) {
+      const defToX = clamp(m.toX * 0.92, -23.5, 23.5)
+      const defNextX = m.defenderFromX + (defToX - m.defenderFromX) * smooth
+      def.vx = (defNextX - def.x) / Math.max(0.01, dt)
+      def.x = defNextX
+      def.startX = defNextX
+      def.action = t < 1 ? 'run' : 'stance'
+    }
+  }
+  if (t >= 1) {
+    m.active = false
+    mover.vx = 0
+    mover.facing = 0
+    mover.action = 'stance'
+    if (m.defenderId && play.playerById[m.defenderId]) {
+      play.playerById[m.defenderId].vx = 0
+      play.playerById[m.defenderId].facing = Math.PI
+      play.playerById[m.defenderId].action = 'stance'
+    }
+    play.routes = makeRoutes(play)
+  }
+}
+
+export function setPassProtection(play, mode, team = play.userTeam) {
+  if (play.phase !== 'pre' || play.offense !== team || !humanTeam(play, team)) return false
+  if (!['standard', 'slide-left', 'slide-right', 'max-protect'].includes(mode)) return false
+  play.passPro = mode
+  const labels = { standard: 'Standard protection', 'slide-left': 'Slide protection left', 'slide-right': 'Slide protection right', 'max-protect': 'Max protect (RB blocks)' }
+  showEvent(play, labels[mode])
+  return true
+}
+
+export function setDefenseAdjustment(play, adjustment, team = play.userTeam) {
+  if (play.phase !== 'pre' || play.offense === team || !humanTeam(play, team)) return false
+  play.defenseAdjust ??= {}
+  play.lastDefenseAdjustment = adjustment
+  if (adjustment === 'pinch-dl') {
+    for (const d of play.defenders) {
+      if (defensiveLine.includes(d.role)) {
+        d.x = clamp(d.x * 0.72, -6, 6)
+        d.startX = d.x
+      }
+    }
+    play.defenseAdjust.dl = 'pinch'
+    showEvent(play, 'D-Line pinched')
+    return true
+  }
+  if (adjustment === 'spread-dl') {
+    for (const d of play.defenders) {
+      if (defensiveLine.includes(d.role)) {
+        d.x = clamp(d.x * 1.32 + Math.sign(d.x || 1) * 0.65, -9.5, 9.5)
+        d.startX = d.x
+      }
+    }
+    play.defenseAdjust.dl = 'spread'
+    showEvent(play, 'D-Line spread')
+    return true
+  }
+  if (adjustment === 'press') {
+    for (const d of play.defenders) {
+      if (d.role === 'CB') {
+        d.z = clamp(play.yard + 1.85, 0, END_LINE - 1)
+        d.startZ = d.z
+      }
+    }
+    play.defenseAdjust.coverage = 'press'
+    showEvent(play, 'Coverage: Press')
+    return true
+  }
+  if (adjustment === 'cushion') {
+    for (const d of play.defenders) {
+      if (d.role === 'CB' || d.role === 'FS' || d.role === 'SS') {
+        d.z = clamp(d.z + 3.1, play.yard + 4, END_LINE - 1)
+        d.startZ = d.z
+      }
+    }
+    play.defenseAdjust.coverage = 'cushion'
+    showEvent(play, 'Coverage: Give cushion')
+    return true
+  }
+  if (adjustment === 'show-blitz') {
+    for (const d of play.defenders) {
+      if (['FS', 'SS', 'OLB', 'MLB'].includes(d.role)) {
+        d.z = clamp(play.yard + 3.4, play.yard + 1.2, END_LINE - 1)
+        d.startZ = d.z
+      }
+    }
+    play.defenseAdjust.shell = 'show-blitz'
+    showEvent(play, 'Showing blitz')
+    return true
+  }
+  if (adjustment === 'qb-spy') {
+    play.qbSpy = !play.qbSpy
+    showEvent(play, play.qbSpy ? 'MLB assigned QB Spy' : 'QB Spy cleared')
+    return true
+  }
+  return false
+}
+
+
 function alignScoutDefense(defenders, attackers, plan, side, yard) {
   if (!plan) return;
   const lineSlots=['will','mike','sam'];
@@ -289,6 +429,7 @@ export function createPlay(options = {}) {
     random: seededRandom(options.seed), stats: {}, isRun: Boolean(concept.run), handoff: false,
     passThrown: false, passCaught: false, userStartedRun: false, turnover: null,
     rushBlocks: new Map(), cpuThrowTime: 1.9, qbPressure: 0, scrambled: false,
+    weather: options.weather || 'clear', passPro: 'standard', defenseAdjust: {}, qbSpy: false,
   }
   if (multiplayer) play.controlledIds = { [offense]: qb.id, [otherTeam(offense)]: defenders[5].id }
   if (play.playerLock) play.controlledId = play.avatarId
@@ -412,6 +553,10 @@ function setAction(player, action, seconds) {
 }
 
 function snap(play) {
+  if (play.motion?.active) {
+    play.motion.elapsed = play.motion.duration
+    stepPreSnapMotion(play, 0.016)
+  }
   play.phase = 'live'
   for (const player of play.players) player.action = 'idle'
   takeBall(play, play.qb)
@@ -469,12 +614,14 @@ function nearest(players, point, filter) {
   return { player: best, gap }
 }
 
-function setMovement(player, x, z, speed, dt) {
+function setMovement(player, x, z, speed, dt, weather = 'clear') {
   const magnitude = Math.hypot(x, z)
   const cap = Math.max(1, magnitude)
-  const wantedX = x / cap * speed
-  const wantedZ = z / cap * speed
-  const acceleration = player.action === 'block' ? 8.6 : 10.4
+  const slick = weather === 'rain' ? 0.86 : weather === 'snow' ? 0.82 : 1
+  const topScale = weather === 'snow' ? 0.96 : 1
+  const wantedX = x / cap * speed * topScale
+  const wantedZ = z / cap * speed * topScale
+  const acceleration = (player.action === 'block' ? 8.6 : 10.4) * slick
   const smoothing = 1 - Math.exp(-acceleration * dt)
   player.vx += (wantedX - player.vx) * smoothing
   player.vz += (wantedZ - player.vz) * smoothing
@@ -570,7 +717,7 @@ function userMovement(play, player, input, dt) {
     && play.elapsed < play.handoffTime + 0.48 && player.actionTimer <= 0) {
     goTo(player, pathGoal(player), speed, dt)
   } else {
-    setMovement(player, x, z, speed, dt)
+    setMovement(player, x, z, speed, dt, play.weather)
   }
   if (hasBall && moving) play.userStartedRun = true
   setAutoAction(player, sprint)
@@ -717,9 +864,11 @@ function assignRushBlocks(play) {
     }
     return
   }
+  const slideShift = play.passPro === 'slide-left' ? -1.8 : play.passPro === 'slide-right' ? 1.8 : 0
   for (const blocker of blockers) {
-    const target = nearest(rushers, blocker, player => !taken.has(player.id)).player
-    if (!target || distance(target, blocker) > 3.9) continue
+    const probe = slideShift ? { x: blocker.x + slideShift, z: blocker.z } : blocker
+    const target = nearest(rushers, probe, player => !taken.has(player.id)).player
+    if (!target || distance(target, probe) > 4.4) continue
     taken.add(target.id)
     play.rushBlocks.set(blocker.id, target.id)
   }
@@ -811,6 +960,10 @@ function block(play, player, dt) {
 }
 
 function moveReceiver(play, player, dt) {
+  if (!play.isRun && play.passPro === 'max-protect' && player === play.rb && !play.passThrown) {
+    block(play, player, dt)
+    return
+  }
   if (play.isRun && (player !== play.rb || play.handoff)) {
     block(play, player, dt)
     return
@@ -920,11 +1073,18 @@ function defend(play, player, carrier, dt) {
       return
     }
   }
-  if (!play.isRun && carrier===play.qb && scout?.kind==='scramble' && player.slot==='mike') {
-    const x=clamp(carrier.x+carrier.vx*.24,-19,19);
-    goTo(player,{x,z:Math.min(107,play.yard+3.1)},player.speed*.93,dt)
+  if (!play.isRun && carrier===play.qb && (play.qbSpy || scout?.kind==='scramble') && player.slot==='mike') {
+    const x=clamp(carrier.x+carrier.vx*.26,-19,19);
+    goTo(player,{x,z:Math.min(107,play.yard+3.0)},player.speed*.96,dt)
     setAutoAction(player)
     return
+  }
+  if (!play.isRun && !flight && play.pumpFake && play.elapsed < play.pumpFake.until && !linePlayer) {
+    if (distance(player, play.pumpFake) < 16 && player.ratings.coverage < 94) {
+      goTo(player, play.pumpFake, player.speed * 0.88, dt)
+      setAutoAction(player)
+      return
+    }
   }
   if (!play.isRun && scout?.primary===player.slot && !flight) {
     const receiver=play.receivers[scout.target];
@@ -967,7 +1127,8 @@ function defend(play, player, carrier, dt) {
   const manIndex = play.defense.man ? manTargets[player.slot] : undefined
   const man = play.receivers[manIndex]
   if (man) {
-    const cushion = 1.22 + (99 - player.ratings.coverage) / 73
+    const cushionMod = play.defenseAdjust?.coverage === 'press' ? -0.45 : play.defenseAdjust?.coverage === 'cushion' ? 1.8 : 0
+    const cushion = Math.max(0.55, 1.22 + (99 - player.ratings.coverage) / 73 + cushionMod)
     goTo(player, { x: man.x + man.vx * 0.19, z: man.z + cushion + man.vz * 0.13 }, player.speed * 0.95, dt)
     setAutoAction(player)
     return
@@ -1036,17 +1197,17 @@ function decideCpuThrow(play) {
   }
 }
 
-function beginThrow(play, target, throwType) {
+function beginThrow(play, target, throwType, lead = null) {
   const qb = play.qb
   if (!target || playActionInProgress(play) || play.ball.carrierId !== qb.id || play.isRun || play.scrambled
     || play.passThrown || play.passWindup || qb.z > play.yard + 0.05 || qb.actionTimer > 0) return
   const type = ['bullet', 'touch', 'lob'].includes(throwType) ? throwType : 'touch'
   qb.facing = Math.atan2(target.x - qb.x, target.z - qb.z)
-  play.passWindup = { target, type, time: play.elapsed + (type === 'bullet' ? 0.09 : 0.13) }
+  play.passWindup = { target, type, lead, time: play.elapsed + (type === 'bullet' ? 0.09 : 0.13) }
   setAction(qb, 'throw', 0.39)
 }
 
-function throwPass(play, target, throwType) {
+function throwPass(play, target, throwType, lead = null) {
   const qb = play.qb
   if (!target || play.ball.carrierId !== qb.id || play.isRun || play.scrambled || play.passThrown || qb.z > play.yard + 0.05) return
   const type = ['bullet', 'touch', 'lob'].includes(throwType) ? throwType : 'touch'
@@ -1062,10 +1223,13 @@ function throwPass(play, target, throwType) {
   }
   const pressure = nearest(play.defenders, qb).gap
   const moving = Math.hypot(qb.vx, qb.vz)
-  const inaccuracy = (99 - qb.ratings.passing) / 79 + Math.max(0, 3.3 - pressure) * 0.55 + moving * 0.12
+  const weatherErr = play.weather === 'rain' ? 0.16 : play.weather === 'snow' ? 0.12 : 0
+  const inaccuracy = (99 - qb.ratings.passing) / 79 + Math.max(0, 3.3 - pressure) * 0.55 + moving * 0.12 + weatherErr
   const horizontalError = inaccuracy * (type === 'bullet' ? 1.2 : 0.92)
-  landing.x = clamp(landing.x + (play.random() - 0.5) * horizontalError, -26.4, 26.4)
-  landing.z = clamp(landing.z + (play.random() - 0.5) * inaccuracy, -9.4, 109.5)
+  const leadX = lead && Math.abs(lead.x || 0) > 0.2 ? clamp(lead.x, -1, 1) * 1.35 : 0
+  const leadZ = lead && Math.abs(lead.z || 0) > 0.2 ? clamp(lead.z, -1, 1) * 1.35 : 0
+  landing.x = clamp(landing.x + leadX + (play.random() - 0.5) * horizontalError, -26.4, 26.4)
+  landing.z = clamp(landing.z + leadZ + (play.random() - 0.5) * inaccuracy, -9.4, 109.5)
   play.passScouting={
     target:target.receiverIndex, lane:landing.x*play.formationSide, depth:landing.z-play.yard,
     crossing:Math.abs(landing.x-target.startX)>=7 && landing.x*target.startX<8,
@@ -1131,9 +1295,12 @@ function catchPass(play, flight) {
   const intendedGap = distance(target, play.ball)
   const actualReceiver = intendedGap <= receiver.gap + 0.48 ? target : receiver.player
   const receiverGap = distance(actualReceiver, play.ball)
+  const catchStyle = actualReceiver.catchStyle || null
   const catchCommand = actualReceiver.action === 'jump' && actualReceiver.actionTimer > 0
+  const possessionCmd = catchStyle === 'possession' && actualReceiver.actionTimer > 0
+  const racCmd = catchStyle === 'rac' && actualReceiver.actionTimer > 0
   const userPick = defender.player?.action === 'jump' && defender.player.actionTimer > 0
-  const catchRadius = (actualReceiver === target ? 1.62 : 0.94) + (catchCommand ? 0.48 : 0)
+  const catchRadius = (actualReceiver === target ? 1.62 : 0.94) + (catchCommand ? 0.48 : possessionCmd ? 0.34 : 0)
   const pickRadius = 0.79 + (userPick ? 0.80 : 0)
   const targetCanCatch = receiverGap <= catchRadius && y <= (catchCommand ? 3.15 : 2.53)
   const defenderCanCatch = defender.gap <= pickRadius && y <= (userPick ? 3.15 : 2.33)
@@ -1157,9 +1324,20 @@ function catchPass(play, flight) {
     return true
   }
   const catchChance = 0.96 + (actualReceiver.ratings.catching - 74) / 180 - (contest ? 0.18 : 0) - (bracketed ? 0.22 : 0)
-    - bulletPenalty * 0.34 + (catchCommand ? 0.14 : 0) - Math.max(0, receiverGap - 1.0) * 0.13
+    - bulletPenalty * 0.34 + (catchCommand ? 0.14 : possessionCmd ? 0.18 : 0) - Math.max(0, receiverGap - 1.0) * 0.13
   if (targetCanCatch && play.random() < clamp(catchChance, 0.53, 0.995)) {
     finishCatch(play, actualReceiver)
+    if (possessionCmd) {
+      actualReceiver.catchStyle = null
+      showEvent(play, 'Possession catch!')
+      if (actualReceiver.z < 100) finishPlay(play, 'tackle', actualReceiver.z, { label: 'Possession catch' })
+    } else if (racCmd) {
+      actualReceiver.catchStyle = null
+      actualReceiver.vz += 1.25
+      showEvent(play, 'RAC catch!')
+    } else if (catchCommand && contest) {
+      showEvent(play, 'Spectacular catch!')
+    }
     return true
   }
   flight.incompleteReason = contest ? 'Pass broken up' : 'Pass dropped'
@@ -1331,18 +1509,36 @@ function userDefenseAction(play, player, input) {
     player.contact = 0
     player.cooldown = 0.59
   }
+  const passInFlight = play.ball.flight?.kind === 'pass'
+  if (passInFlight && player.team === play.offense && player.cooldown < 0.22) {
+    if (input.possessionCatch) {
+      setAction(player, 'catch', 0.46)
+      player.catchStyle = 'possession'
+      player.cooldown = 0.62
+      return
+    }
+    if (input.racCatch) {
+      setAction(player, 'run', 0.42)
+      player.catchStyle = 'rac'
+      player.cooldown = 0.55
+      return
+    }
+  }
   if (input.intercept && player.cooldown < 0.22) {
     setAction(player, 'jump', 0.52)
+    player.catchStyle = 'aggressive'
     player.cooldown = 0.68
   }
-  if (input.tackle && player.cooldown < 0.24 && player.team !== play.possession) {
+  if ((input.hitStick || input.tackle) && player.cooldown < 0.24 && player.team !== play.possession) {
     const carrier = play.playerById[play.ball.carrierId]
-    if (carrier && carrier.team !== player.team && distance(player, carrier) < 6) {
+    if (carrier && carrier.team !== player.team && distance(player, carrier) < 6.4) {
       player.facing = Math.atan2(carrier.x - player.x, carrier.z - player.z)
     }
     player.moveFacing = player.facing
-    setAction(player, 'tackle', 0.41)
-    player.cooldown = 0.64
+    player.hitStick = Boolean(input.hitStick)
+    setAction(player, 'tackle', input.hitStick ? 0.45 : 0.41)
+    player.cooldown = input.hitStick ? 0.82 : 0.64
+    if (input.hitStick) showEvent(play, 'Hit Stick!')
   }
 }
 
@@ -1477,13 +1673,19 @@ function checkTackle(play, carrier, tackler, gap, dt) {
     setAction(tackler, 'hit', 0.26)
     if (avoiding) {
       tackleVisual(play, carrier, tackler, 'escape')
-      showEvent(play, 'Broken tackle')
+      const moveCallout = { juke: 'Ankle breaker!', spin: 'Spin cycle!', truck: 'Trucked!', stiff: 'Stiff-arm!' }[carrier.action] || 'Broken tackle!'
+      showEvent(play, moveCallout)
+      // Brief momentum burst on clean broken tackle
+      const dir = carrier.team === play.offense ? 1 : -1
+      carrier.vz += dir * 1.15
     }
     return false
   }
   const sack = carrier === play.qb && !play.isRun && !play.scrambled && !play.passThrown && carrier.z < play.yard - 0.05
-  const fumbleChance = (manual ? 0.039 : 0.019) + Math.max(0, ratingGap) / 1200
-    + (sack ? 0.025 : 0) + (carrier.action === 'truck' ? 0.012 : 0)
+  const isHitStick = manual && tackler.hitStick
+  const wetFumble = play.weather === 'rain' ? 0.014 : 0
+  const fumbleChance = (isHitStick ? 0.072 : manual ? 0.039 : 0.019) + Math.max(0, ratingGap) / 1200
+    + (sack ? 0.025 : 0) + (carrier.action === 'truck' ? 0.012 : 0) + wetFumble
   addStat(play, tackler, { tackles: 1, ...(sack ? { sacks: 1 } : {}) })
   if (play.random() < fumbleChance) {
     tackleVisual(play, carrier, tackler, 'fumble')
@@ -1492,11 +1694,14 @@ function checkTackle(play, carrier, tackler, gap, dt) {
   }
   setAction(tackler, 'tackle', 0.46)
   setAction(carrier, 'hit', 0.49)
-  tackleVisual(play, carrier, tackler, sack ? 'sack' : manual ? 'drive' : 'wrap')
+  const closing = Math.hypot(tackler.vx - carrier.vx, tackler.vz - carrier.vz)
+  const bigHit = !sack && (isHitStick || (manual && closing > 6.8))
+  tackleVisual(play, carrier, tackler, sack ? 'sack' : bigHit ? 'big-hit' : manual ? 'drive' : 'wrap')
+  if (bigHit) showEvent(play, 'Big hit!')
   if (carrier.team === play.offense && carrier.z <= 0) {
     finishPlay(play, 'safety', carrier.z)
   } else {
-    finishPlay(play, 'tackle', carrier.z, sack ? { sack: true, label: 'Quarterback sacked' } : {})
+    finishPlay(play, 'tackle', carrier.z, sack ? { sack: true, label: 'Quarterback sacked' } : bigHit ? { bigHit: true } : {})
   }
   return true
 }
@@ -1541,8 +1746,20 @@ function applyPlayerInput(play, team, input, carrier) {
   if (play.playerLock && input.block && play.isRun && control && control !== carrier && control.team === play.possession) {
     control.blockUntil = play.elapsed + 0.44
   }
+  if (input.pumpFake && team === play.offense && control === play.qb && play.ball.carrierId === play.qb.id
+      && !play.isRun && !play.passThrown && !play.passWindup && !play.scrambled && play.qb.cooldown === 0) {
+    const decoy = play.receivers.reduce((best, r) => (!best || r.z > best.z ? r : best), null)
+    if (decoy) {
+      play.qb.facing = Math.atan2(decoy.x - play.qb.x, decoy.z - play.qb.z)
+      setAction(play.qb, 'throw', 0.26)
+      play.qb.cooldown = 0.78
+      play.pumpFake = { x: decoy.x, z: decoy.z + 3, until: play.elapsed + 0.58 }
+      showEvent(play, 'Pump fake!')
+    }
+  }
   if (team === play.offense && (!play.playerLock || control === play.qb) && Number.isInteger(input.target)) {
-    beginThrow(play, play.receivers[input.target], input.throwType)
+    const lead = (Math.abs(input.x || 0) > 0.2 || Math.abs(input.z || 0) > 0.2) ? { x: input.x || 0, z: input.z || 0 } : null
+    beginThrow(play, play.receivers[input.target], input.throwType, lead)
   }
 }
 
@@ -1570,9 +1787,9 @@ function advancePlay(play, dt, inputs) {
   stepBall(play, dt)
   checkCarrier(play, dt)
   if (play.phase === 'live' && play.passWindup && play.elapsed >= play.passWindup.time) {
-    const { target, type } = play.passWindup
+    const { target, type, lead } = play.passWindup
     play.passWindup = null
-    throwPass(play, target, type)
+    throwPass(play, target, type, lead)
   }
   if (play.ball.carrierId === play.qb.id && !play.isRun) {
     const pressure = nearest(play.defenders, play.qb).gap

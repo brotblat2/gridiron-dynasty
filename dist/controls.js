@@ -5,7 +5,7 @@ const movementKeys = {
 const throwKeys = { q: 'bullet', t: 'touch', e: 'lob' };
 const moveKeys = { j: 'juke', x: 'spin', c: 'truck', b: 'stiff', v: 'dive', z: 'slide' };
 const defenseKeys = { f: 'switchPlayer', r: 'intercept', g: 'shed' };
-export const playPulses = ['snap', 'tackle', 'switchPlayer', 'intercept', 'shed', 'kick', 'centerAim', 'callForPass', 'block'];
+export const playPulses = ['snap', 'tackle', 'switchPlayer', 'intercept', 'shed', 'kick', 'centerAim', 'callForPass', 'block', 'pumpFake', 'hitStick', 'possessionCatch', 'racCatch'];
 
 const button = (command, label, style = '') =>
   `<button type="button" class="gd-action ${style}" data-command="${command}">${label}</button>`;
@@ -50,15 +50,15 @@ export function createControls(container, { onPlayShortcut = () => false, onInpu
     <div class="gd-stick" aria-label="Movement joystick"><i></i><b></b></div>
     <div class="gd-pad" data-pad="snap">${button('primary', 'Snap', 'gd-primary')}</div>
     <div class="gd-pad" data-pad="defense-ready">${button('switchPlayer', 'Switch')}${button('primary', 'Ready', 'gd-primary')}</div>
-    <div class="gd-pad" data-pad="defense">${button('sprint', 'Sprint', 'gd-hold')}${button('switchPlayer', 'Switch')}${button('intercept', 'Pick')}${button('shed', 'Shed')}${button('primary', 'Tackle', 'gd-primary')}</div>
+    <div class="gd-pad" data-pad="defense">${button('sprint', 'Sprint', 'gd-hold')}${button('switchPlayer', 'Switch')}${button('intercept', 'Pick')}${button('shed', 'Shed')}${button('hitStick', 'Hit Stick')}${button('primary', 'Tackle', 'gd-primary')}</div>
     <div class="gd-pad" data-pad="run">${button('spin', 'Spin')}${button('truck', 'Truck')}${button('stiff', 'Stiff arm')}${button('slide', 'Slide')}${button('dive', 'Dive')}${button('sprint', 'Sprint', 'gd-hold')}${button('juke', 'Juke', 'gd-primary')}</div>
-    <div class="gd-pad" data-pad="catch">${button('switchPlayer', 'Switch')}${button('primary', 'Catch', 'gd-primary')}</div>
+    <div class="gd-pad" data-pad="catch">${button('switchPlayer', 'Switch')}${button('possessionCatch', 'Possess')}${button('racCatch', 'RAC')}${button('primary', 'Aggro', 'gd-primary')}</div>
     <div class="gd-pad" data-pad="route">${button('sprint', 'Sprint', 'gd-hold')}${button('primary', 'Call for pass', 'gd-primary')}</div>
     <div class="gd-pad" data-pad="block">${button('sprint', 'Sprint', 'gd-hold')}${button('primary', 'Block', 'gd-primary')}</div>
     <div class="gd-pad" data-pad="developing">${button('sprint', 'Sprint', 'gd-hold')}</div>
     <div class="gd-pad" data-pad="continue">${button('primary', 'Continue', 'gd-primary')}</div>
     <div class="gd-pass">
-      <div class="gd-throws" role="group" aria-label="Pass type">${['bullet','touch','lob'].map(type => button(type,type)).join('')}</div>
+      <div class="gd-throws" role="group" aria-label="Pass type">${['bullet','touch','lob'].map(type => button(type,type)).join('')}${button('pumpFake', 'Pump')}</div>
       <div class="gd-receivers" role="group" aria-label="Pass targets"></div>
     </div>
     <div class="gd-pad gd-kick-pad" data-pad="kick">
@@ -263,7 +263,7 @@ export function createControls(container, { onPlayShortcut = () => false, onInpu
       return;
     }
     if (movementKeys[key] || key === 'shift') keys.add(key);
-    else if (index < 0 && ![' ','k','0'].includes(key) && !throwKeys[key] && !moveKeys[key] && !defenseKeys[key]) return;
+    else if (index < 0 && ![' ','k','0','u'].includes(key) && !throwKeys[key] && !moveKeys[key] && !defenseKeys[key]) return;
     event.preventDefault();
     setInputMethod('keyboard');
     if (event.repeat) return;
@@ -273,6 +273,10 @@ export function createControls(container, { onPlayShortcut = () => false, onInpu
     } else if (index >= 0) target(index);
     else if (key === 'k' && current.mode === 'kick') command('kick');
     else if (key === '0' && current.mode === 'kick') command('centerAim');
+    else if (key === 'u' && current.mode === 'pass') command('pumpFake');
+    else if (key === 'c' && current.mode === 'defense') command('hitStick');
+    else if ((key === 'c' || key === 'z') && current.mode === 'catch') command('possessionCatch');
+    else if (key === 'x' && current.mode === 'catch') command('racCatch');
     else command(throwKeys[key] || moveKeys[key] || defenseKeys[key]);
   }
   function keyUp(event) { keys.delete(event.key.toLowerCase()); }

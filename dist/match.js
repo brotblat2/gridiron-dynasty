@@ -1,4 +1,4 @@
-import {adjustHotRoute, changePlayAtLine, controlledPlayerId, createPlay, createReturnPlay, setControlledPlayer, setPlayPlayerLock, stepPlay} from './sim.js';
+import {adjustHotRoute, changePlayAtLine, controlledPlayerId, createPlay, createReturnPlay, sendMotion, setControlledPlayer, setDefenseAdjustment, setPassProtection, setPlayPlayerLock, stepPlay, stepPreSnapMotion} from './sim.js';
 export { controlledPlayerId, HOT_ROUTES } from './sim.js';
 
 import { OFFENSE, DEFENSE, offenseById, defenseById, playSituation, suggestedPlays } from './playbook.js';
@@ -40,9 +40,18 @@ function snapClock(match) {
   match.delay = 0;
 }
 
+function shiftMomentum(match, team, delta) {
+  const sign = team === 'home' ? 1 : -1;
+  match.momentum = clamp((match.momentum || 0) + sign * delta, -100, 100);
+}
+
 function putBall(match, offense, yard) {
+  const spot = clamp(yard, 1, 99);
+  if (match.offense !== offense || !match.drive) {
+    match.drive = { plays: 0, yards: 0, startYard: spot };
+  }
   match.offense = offense;
-  match.yard = clamp(yard, 1, 99);
+  match.yard = spot;
   match.down = 1;
   match.firstDown = Math.min(100, match.yard + 10);
   match.clockRunning = false;
@@ -85,6 +94,7 @@ function scene(match, offenseId, defenseId, hotRoutes, specialTeams) {
     multiplayer:match.multiplayer,
     defensePlan:specialTeams?null:match.defensePlan,
     specialTeams,
+    weather:match.weather || 'clear',
   });
 }
 
@@ -173,11 +183,13 @@ function beginKick(match, kind, team) {
   snapClock(match);
 }
 
-export function createMatch({home, away, userTeam='home', seed=Date.now(), quarterLength=90, difficulty='pro', practice=false, practiceDefense=false, practiceKick=false, practiceFieldGoal=false, playoff=false, keyMoments=false, myPlayer=null, multiplayer=false}) {
+export function createMatch({home, away, userTeam='home', seed=Date.now(), quarterLength=90, difficulty='pro', practice=false, practiceDefense=false, practiceKick=false, practiceFieldGoal=false, playoff=false, keyMoments=false, myPlayer=null, multiplayer=false, weather='clear'}) {
   const m = {
     teams:{home,away}, userTeam, seed, sceneId:0, random:Number(seed) >>> 0, quarterLength, difficulty:difficultyProfile(multiplayer ? undefined : difficulty).id, practice:practice || practiceFieldGoal, practiceDefense, practiceKick, practiceFieldGoal, playoff, keyMoments,
     multiplayer:Boolean(multiplayer),
     myPlayer:myPlayer && !multiplayer ? {...myPlayer,control:myPlayer.control === 'team' ? 'team' : 'player'} : null,
+    weather: ['clear','rain','snow','night'].includes(weather) ? weather : 'clear',
+    momentum:0, drive:{plays:0,yards:0,startYard:25},
     quarter:1, clock:quarterLength, clockRunning:false, playClock:24, phase:'call', delay:0,
     score:{home:0,away:0}, timeouts:{home:3,away:3}, offense:'home', yard:25, down:1, firstDown:35,
     play:null, kick:null, offenseId:null, defenseId:null, message:'', stats:{}, playCount:0,
@@ -276,6 +288,21 @@ export function flipPlay(match, team = match.userTeam) {
   match.play = scene(match, match.offenseId, match.defenseId, match.hotRoutes);
 }
 
+export function triggerMotion(match, team = match.userTeam) {
+  if (match.phase !== 'presnap' || !controlsTeam(match, team)) return false;
+  return sendMotion(match.play, team);
+}
+
+export function adjustPassProtection(match, mode, team = match.userTeam) {
+  if (match.phase !== 'presnap' || !controlsTeam(match, team)) return false;
+  return setPassProtection(match.play, mode, team);
+}
+
+export function adjustDefensePreSnap(match, adjustment, team = match.userTeam) {
+  if (match.phase !== 'presnap' || !controlsTeam(match, team)) return false;
+  return setDefenseAdjustment(match.play, adjustment, team);
+}
+
 export function useTimeout(match, team = match.userTeam) {
   if (!controlsTeam(match, team) || !['call','presnap','dead'].includes(match.phase) || match.timeouts[team] <= 0 || !match.clockRunning) return false;
   match.timeouts[team]--;
@@ -343,7 +370,14 @@ function finishPlay(match,result) {
       recordDefensiveScouting(match.scouting,match.play,result);
     }
     match.teamStats[offense].plays++;
-    if (result.type !== 'interception' && result.type !== 'fumble') match.teamStats[offense].yards += yards;
+    if (!match.drive) match.drive = { plays: 0, yards: 0, startYard: match.yard };
+    match.drive.plays++;
+    if (result.type !== 'interception' && result.type !== 'fumble') {
+      match.teamStats[offense].yards += yards;
+      match.drive.yards += yards;
+    }
+    if (result.label?.toLowerCase().includes('sack')) shiftMomentum(match, defense, 14);
+    else if (match.play.banner?.toLowerCase().includes('big hit')) shiftMomentum(match, defense, 6);
   }
   collectStats(match,result);
   if (match.practiceKick) return dead(match,result.label || 'Return complete','practice-kick');
@@ -355,12 +389,14 @@ function finishPlay(match,result) {
     const safety = result.type === 'safety';
     const scorer = safety ? defense : offense;
     score(match,scorer,safety ? 2 : 6);
+    shiftMomentum(match, scorer, safety ? 22 : 26);
     if (match.overtime) return finish(match);
     match.scoringTeam = scorer;
     return dead(match,result.label || (safety?'Safety':'Touchdown'),safety?'safety-kick':'conversion');
   }
   if (result.type === 'interception' || result.type === 'fumble') {
     match.teamStats[offense].turnovers++;
+    shiftMomentum(match, defense, result.returnTouchdown ? 36 : 24);
     if (result.returnTouchdown) {
       score(match,defense,6);
       match.scoringTeam = defense;
@@ -378,10 +414,12 @@ function finishPlay(match,result) {
   }
   const clockRunning = result.type !== 'incomplete' && result.type !== 'out';
   if (newYard >= match.firstDown) {
+    shiftMomentum(match, offense, yards >= 18 ? 14 : 8);
     putBall(match,offense,newYard);
     return dead(match,(yards >= 0 ? '+' : '') + yards + ' yd · First down','call',clockRunning);
   }
   if (match.down === 4) {
+    shiftMomentum(match, defense, 18);
     turnover(match,defense,100-newYard);
     return dead(match,'Turnover on downs');
   }
@@ -406,6 +444,7 @@ function finishKick(match) {
     }
     if (good) {
       score(match,k.team,extra?1:3);
+      shiftMomentum(match, k.team, extra ? 4 : 11);
       match.scoringTeam = k.team;
       if (match.overtime) return finish(match);
       return dead(match,extra?'Extra point is good':required+'-yard field goal is good','kickoff');
@@ -414,6 +453,7 @@ function finishKick(match) {
       match.scoringTeam = k.team;
       return dead(match,'Extra point missed','kickoff');
     }
+    shiftMomentum(match, receiving, 10);
     turnover(match,receiving,Math.max(20,107-match.yard));
     return dead(match,'Field goal missed');
   }
@@ -691,6 +731,7 @@ export function stepMatch(match, dt, input={}) {
       return;
     }
     match.delay += dt;
+    stepPreSnapMotion(match.play, dt);
     const opponentOffense = !match.multiplayer && match.offense !== match.userTeam;
     const cpu = opponentOffense || offField;
     const offenseInput = match.multiplayer ? input[match.offense] : input;

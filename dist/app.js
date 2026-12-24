@@ -12,7 +12,7 @@ import {applyHistoricalRoster, parseHistoricalStats, rateHistoricalPlayers} from
 import {fetchCurrentRoster, fetchLineRatings} from './current-roster.js';
 import {needsLineRating, upgradeLineRatings} from './line-ratings.js';
 import {bobovMatchTeam, createFranchise, loadFranchise, matchTeam, recordGame, saveFranchise, startFantasyDraft} from './franchise.js';
-import {createMatch, stepMatch, selectPlay, setAudible, setHotRoute, flipPlay, useTimeout, setMyPlayerControl, setMatchDifficulty, isCpuKick, isMyPlayerOnSideline, advanceMyPlayerSideline, HOT_ROUTES, other} from './match.js';
+import {createMatch, stepMatch, selectPlay, setAudible, setHotRoute, flipPlay, triggerMotion, adjustPassProtection, adjustDefensePreSnap, useTimeout, setMyPlayerControl, setMatchDifficulty, isCpuKick, isMyPlayerOnSideline, advanceMyPlayerSideline, HOT_ROUTES, other} from './match.js';
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({
@@ -20,7 +20,9 @@ const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({
 }[character]));
 const cameraNames = {madden:'Behind the offense',broadcast:'Broadcast sideline',all22:'All-22 tactical',action:'Action follow',player:'MyPlayer follow'};
 const teamCameras=Object.entries(cameraNames).filter(([key])=>key!=='player');
-const defaults = {camera:'madden',quality:'high',difficulty:'pro',quarterLength:90,showRoutes:true,sound:true,touchLayout:'auto',touchSprint:'manual',playerLabels:'all'};
+const defaults = {camera:'madden',quality:'high',difficulty:'pro',weather:'clear',quarterLength:90,showRoutes:true,sound:true,touchLayout:'auto',touchSprint:'manual',playerLabels:'all'};
+const weatherOptions = [['clear','Clear Day'],['night','Prime Time Night'],['rain','Heavy Rain'],['snow','Snow Game']];
+const passProModes = [['standard','Pass Pro: Std'],['slide-left','Slide Left'],['slide-right','Slide Right'],['max-protect','Max Protect']];
 const rosterKey = 'gd.starting-roster';
 const rosterSeed = 'shared-roster';
 let startingRoster, exhibitionTeams;
@@ -330,6 +332,7 @@ async function openSettings() {
   const result=openDialog(`<form method="dialog"><h2>Settings</h2>
     <label>Default camera<select name="camera">${options(teamCameras,settings.camera)}</select></label>
     <label>Graphics<select name="quality">${options([['high','High'],['low','Performance']],settings.quality)}</select></label>
+    <label>Weather &amp; time<select name="weather">${options(weatherOptions,settings.weather)}</select></label>
     ${difficultySelect(settings.difficulty,{describe:true})}
     ${playerLabelSelect()}
     <label>Quarter length<select name="quarterLength">${options([[60,'1 minute'],[90,'1½ minutes'],[120,'2 minutes'],[180,'3 minutes'],[300,'5 minutes']],settings.quarterLength)}</select></label>
@@ -341,7 +344,7 @@ async function openSettings() {
   const form=$('app-dialog').querySelector('form');
   if (await result!=='save') return;
   const data=new FormData(form);
-  settings={camera:data.get('camera'),quality:data.get('quality'),difficulty:data.get('difficulty'),quarterLength:Number(data.get('quarterLength')),showRoutes:data.has('showRoutes'),sound:data.has('sound'),touchLayout:data.get('touchLayout'),touchSprint:data.get('touchSprint'),playerLabels:data.get('playerLabels')};
+  settings={camera:data.get('camera'),quality:data.get('quality'),weather:data.get('weather')||'clear',difficulty:data.get('difficulty'),quarterLength:Number(data.get('quarterLength')),showRoutes:data.has('showRoutes'),sound:data.has('sound'),touchLayout:data.get('touchLayout'),touchSprint:data.get('touchSprint'),playerLabels:data.get('playerLabels')};
   saveDifficulty(settings.difficulty);
 }
 
@@ -360,6 +363,7 @@ async function chooseQuickPlay() {
       ${sideCard('Opponent','away','chicago')}
     </div>
     ${difficultySelect(settings.difficulty,{describe:true})}
+    <label>Weather &amp; time<select name="weather">${options(weatherOptions,settings.weather)}</select></label>
     <p class="matchup-error" hidden>Choose two different teams.</p>
     <div class="dialog-actions"><button class="outline-button" value="cancel">Cancel</button><button class="primary-button" value="play">Kick off</button></div></form>`);
   const dialog = $('app-dialog');
@@ -383,8 +387,9 @@ async function chooseQuickPlay() {
   refresh();
   if (await result !== 'play') return;
   const matchup = [form.home.value, form.away.value].map(id=>teams.find(team=>team.id===id));
+  settings.weather = form.elements.weather?.value || settings.weather || 'clear';
   saveDifficulty(form.elements.difficulty.value);
-  startMatch(...matchup,'home');
+  startMatch(...matchup,'home',{weather:settings.weather});
 }
 
 function onlineTeams(config) {
@@ -531,6 +536,9 @@ function applyMatchAction(type,args,team) {
   if (type==='audible') return setAudible(match,args[0],team);
   if (type==='hot-route') return setHotRoute(match,args[0],args[1],team);
   if (type==='flip') return flipPlay(match,team);
+  if (type==='motion') return triggerMotion(match,team);
+  if (type==='pass-pro') return adjustPassProtection(match,args[0],team);
+  if (type==='def-adj') return adjustDefensePreSnap(match,args[0],team);
   if (type==='timeout') return useTimeout(match,team);
   return false;
 }
@@ -563,23 +571,210 @@ function primeAudio() {
   } catch {}
 }
 
-function sound(type) {
-  if (!settings.sound || !audio || audio.state!=='running') return;
-  const now=audio.currentTime;
-  const oscillator=audio.createOscillator();
-  const gain=audio.createGain();
-  oscillator.connect(gain);
+let noiseBuffer = null;
+function getNoiseBuffer() {
+  if (noiseBuffer || !audio) return noiseBuffer;
+  const length = audio.sampleRate * 1.6;
+  const buf = audio.createBuffer(1, length, audio.sampleRate);
+  const data = buf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    last = (last + 0.04 * white) / 1.04;
+    data[i] = last * 2.8;
+  }
+  noiseBuffer = buf;
+  return buf;
+}
+
+function playCrowdRoar(duration = 1.25, peak = 0.14) {
+  if (!audio) return;
+  const now = audio.currentTime;
+  const src = audio.createBufferSource();
+  src.buffer = getNoiseBuffer();
+  const filter = audio.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(620, now);
+  filter.frequency.exponentialRampToValueAtTime(1180, now + duration * 0.35);
+  filter.frequency.exponentialRampToValueAtTime(520, now + duration);
+  filter.Q.value = 0.85;
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(peak, now + 0.18);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  src.connect(filter);
+  filter.connect(gain);
   gain.connect(audio.destination);
-  const impact=type==='tackle';
-  const duration=impact ? .16 : type==='score' ? .4 : .15;
-  oscillator.type=impact?'triangle':'sine';
-  oscillator.frequency.setValueAtTime(impact?120:type==='score'?460:1680,now);
-  oscillator.frequency.exponentialRampToValueAtTime(impact?39:type==='score'?860:2240,now+duration);
-  gain.gain.setValueAtTime(0,now);
-  gain.gain.linearRampToValueAtTime(impact ? .14 : .055,now+.018);
-  gain.gain.exponentialRampToValueAtTime(.001,now+duration);
-  oscillator.start(now);
-  oscillator.stop(now+duration+.01);
+  src.start(now);
+  src.stop(now + duration + 0.05);
+}
+
+function sound(type) {
+  if (!settings.sound || !audio || audio.state !== 'running') return;
+  const now = audio.currentTime;
+  const tone = (freq1, freq2, dur, wave = 'sine', peak = 0.07, delay = 0) => {
+    const t = now + delay;
+    const osc = audio.createOscillator();
+    const g = audio.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(freq1, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq2), t + dur);
+    g.gain.setValueAtTime(0.0008, t);
+    g.gain.linearRampToValueAtTime(peak, t + Math.min(0.02, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    osc.connect(g);
+    g.connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  };
+  const noiseBurst = (freq, q, dur, peak, delay = 0) => {
+    const t = now + delay;
+    const src = audio.createBufferSource();
+    src.buffer = getNoiseBuffer();
+    const filter = audio.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq, t);
+    filter.Q.value = q;
+    const g = audio.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(audio.destination);
+    src.start(t);
+    src.stop(t + dur + 0.03);
+  };
+  if (type === 'snap') {
+    tone(145, 58, 0.09, 'triangle', 0.11);
+    noiseBurst(900, 1.8, 0.07, 0.06);
+  } else if (type === 'throw') {
+    noiseBurst(1400, 2.2, 0.14, 0.055);
+    tone(320, 520, 0.10, 'sine', 0.025);
+  } else if (type === 'catch') {
+    tone(180, 74, 0.08, 'triangle', 0.10);
+    noiseBurst(1200, 1.5, 0.06, 0.05);
+  } else if (type === 'move') {
+    noiseBurst(1600, 2.5, 0.11, 0.045);
+    tone(240, 410, 0.09, 'sine', 0.03);
+  } else if (type === 'bighit' || type === 'tackle') {
+    const heavy = type === 'bighit';
+    tone(heavy ? 128 : 108, heavy ? 28 : 36, heavy ? 0.24 : 0.17, 'triangle', heavy ? 0.24 : 0.15);
+    noiseBurst(heavy ? 760 : 880, 1.1, heavy ? 0.19 : 0.13, heavy ? 0.16 : 0.09);
+    if (heavy) playCrowdRoar(0.75, 0.08);
+  } else if (type === 'whistle') {
+    const osc = audio.createOscillator();
+    const lfo = audio.createOscillator();
+    const lfoGain = audio.createGain();
+    const g = audio.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2820, now);
+    lfo.frequency.setValueAtTime(36, now);
+    lfoGain.gain.setValueAtTime(115, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.048, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g);
+    g.connect(audio.destination);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.26);
+    lfo.stop(now + 0.26);
+  } else if (type === 'firstdown') {
+    tone(440, 440, 0.16, 'sawtooth', 0.032, 0);
+    tone(554, 554, 0.22, 'sawtooth', 0.035, 0.08);
+    playCrowdRoar(0.85, 0.07);
+  } else if (type === 'turnover') {
+    tone(311, 233, 0.34, 'sawtooth', 0.045, 0);
+    tone(233, 175, 0.42, 'triangle', 0.055, 0.12);
+    playCrowdRoar(1.15, 0.12);
+  } else if (type === 'score') {
+    tone(392, 392, 0.22, 'sawtooth', 0.04, 0);
+    tone(494, 494, 0.24, 'sawtooth', 0.04, 0.08);
+    tone(587, 587, 0.44, 'sawtooth', 0.048, 0.16);
+    tone(784, 784, 0.50, 'triangle', 0.045, 0.16);
+    playCrowdRoar(1.55, 0.16);
+  } else if (type === 'kick') {
+    tone(118, 42, 0.19, 'triangle', 0.18);
+    noiseBurst(420, 1.4, 0.12, 0.08);
+  } else if (type === 'pump') {
+    noiseBurst(1100, 2.0, 0.09, 0.035);
+  }
+}
+
+let ambientCrowd = null;
+function syncAmbientCrowd(active, intensity = 0.25) {
+  if (!settings.sound || !audio || audio.state !== 'running' || !active) {
+    if (ambientCrowd?.gain) {
+      try { ambientCrowd.gain.gain.setTargetAtTime(0.0001, audio.currentTime, 0.25); } catch {}
+    }
+    return;
+  }
+  if (!ambientCrowd) {
+    try {
+      const src = audio.createBufferSource();
+      src.buffer = getNoiseBuffer();
+      src.loop = true;
+      const filter = audio.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 540;
+      filter.Q.value = 0.7;
+      const gain = audio.createGain();
+      gain.gain.value = 0.0001;
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(audio.destination);
+      src.start();
+      ambientCrowd = { src, filter, gain };
+    } catch { return; }
+  }
+  const targetGain = 0.012 + Math.min(1, Math.max(0, intensity)) * 0.022;
+  ambientCrowd.gain.gain.setTargetAtTime(targetGain, audio.currentTime, 0.35);
+  ambientCrowd.filter.frequency.setTargetAtTime(480 + intensity * 260, audio.currentTime, 0.35);
+}
+
+let commentaryText = '';
+function setCommentary(text) {
+  const el = $('commentary-bar');
+  if (!el || text === commentaryText) return;
+  commentaryText = text;
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+function buildCommentary(m, msg) {
+  const off = m.teams[m.offense]?.name || 'Offense';
+  const def = m.teams[other(m.offense)]?.name || 'Defense';
+  if (/pick six/i.test(msg)) return `Unbelievable! ${def} jumps the route and takes it all the way to the house!`;
+  if (/touchdown/i.test(msg)) return `TOUCHDOWN ${off.toUpperCase()}! The stadium erupts as they punch it into the end zone!`;
+  if (/is good/i.test(msg)) return `${msg} — split right down the middle through the uprights!`;
+  if (/safety/i.test(msg)) return `Swarmed in the end zone! ${def} comes up with a huge two-point safety!`;
+  if (/interception/i.test(msg)) return `Picked off by ${def}! A massive momentum-swinging takeaway!`;
+  if (/fumble/i.test(msg)) return `Ball is out! ${def} jars it loose and recovers the fumble!`;
+  if (/sacked/i.test(msg)) return `Nowhere to go! ${def} collapses the pocket and drops the quarterback!`;
+  if (m.play.result?.bigHit) return `What a bone-rattling hit! The ${def} defender laid the boom on that tackle!`;
+  if (/first down/i.test(msg)) return `${off} moves the chains! ${m.yard >= 80 ? 'Now knocking on the red-zone door.' : 'Fresh set of downs.'}`;
+  if (/turnover on downs/i.test(msg)) return `Stopped cold on fourth down! ${def} gets the ball back!`;
+  if (m.phase === 'presnap' && m.yard >= 80) return `${off} in the Red Zone at the ${100 - Math.round(m.yard)}-yard line — crowd getting loud!`;
+  if (m.phase === 'presnap' && m.down === 3) return `Big third down for ${off} — ${Math.max(1, Math.ceil(m.firstDown - m.yard))} yards to move the chains.`;
+  return msg ? `${off}: ${msg}` : '';
+}
+
+let bannerTimer = null;
+let lastLiveEventStamp = -1;
+function showBroadcastBanner(title, subtitle = '', accent = '') {
+  const el = $('broadcast-banner');
+  if (!el) return;
+  el.innerHTML = '<strong>' + escapeHTML(title) + '</strong>' + (subtitle ? '<span>' + escapeHTML(subtitle) + '</span>' : '');
+  el.style.setProperty('--banner-accent', accent || 'var(--accent)');
+  el.hidden = false;
+  el.classList.remove('is-active');
+  void el.offsetWidth;
+  el.classList.add('is-active');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => { el.classList.remove('is-active'); el.hidden = true; }, 1900);
 }
 
 function startMatch(home,away,userTeam,extra={}) {
@@ -587,7 +782,7 @@ function startMatch(home,away,userTeam,extra={}) {
   syncInputMethod();
   currentCamera=extra.myPlayer?.control==='player'?'player':settings.camera;
   $('venue-label').textContent=getStadium(home).name;
-  match=createMatch({home,away,userTeam,quarterLength:settings.quarterLength,difficulty:settings.difficulty,...extra});
+  match=createMatch({home,away,userTeam,quarterLength:settings.quarterLength,difficulty:settings.difficulty,weather:settings.weather,...extra});
   paused=false;
   replay=null;
   replayFrames=[];
@@ -678,7 +873,7 @@ async function pauseMatch() {
     }
   }
   if (decision==='timeout' && !matchAction('timeout')) toast('Timeout unavailable.');
-  if (decision==='replay' && lastPlay?.length>1) replay={frames:lastPlay,time:0};
+  if (decision==='replay' && lastPlay?.length>1) startReplay();
   paused=false;
 }
 
@@ -877,12 +1072,12 @@ function selectPlayShortcut(index) {
 }
 
 const keyboardGuide={
-  snap:[['Space','Snap'],['M','Flip'],['Backspace','Audible'],['H','Hot routes']],
+  snap:[['Space','Snap'],['O','Motion'],['L','Pass Pro'],['M','Flip'],['Backspace','Audible'],['H','Hot routes']],
   'defense-ready':[['WASD','Move'],['F','Switch'],['Space','Ready']],
-  pass:[['1–5','Pass'],['Q / T / E','Bullet / Touch / Lob'],['Shift','Sprint']],
-  catch:[['Space / R','Catch'],['F','Switch']],
+  pass:[['1–5','Pass'],['Q / T / E','Bullet / Touch / Lob'],['U','Pump fake'],['Shift','Sprint']],
+  catch:[['Space / R','Aggro'],['Z / C','Possess'],['X','RAC'],['F','Switch']],
   run:[['WASD','Move'],['Shift','Sprint'],['J / X','Juke / Spin'],['C / B','Truck / Stiff arm'],['V','Dive']],
-  defense:[['WASD','Move'],['Shift','Sprint'],['Space','Tackle'],['F','Switch'],['R / G','Pick / Shed']],
+  defense:[['WASD','Move'],['Shift','Sprint'],['Space','Tackle'],['C','Hit Stick'],['F','Switch'],['R / G','Pick / Shed']],
   continue:[['Space','Continue']],
   kick:[['A / D','Aim'],['0','Center'],['Space / K','Set power']],
   developing:[['WASD','Move'],['Shift','Sprint']],
@@ -930,6 +1125,8 @@ function updateHUD(projectedPlay) {
     if (elem.querySelector('span').textContent!==score) elem.querySelector('span').textContent=score;
     elem.classList.toggle('has-ball',m.offense===team);
     elem.title=m.timeouts[team]+' timeouts remaining';
+    const pips = elem.querySelectorAll('.to-pips b');
+    pips.forEach((pip, idx) => pip.classList.toggle('spent', idx >= (m.timeouts[team] ?? 3)));
   }
   $('game').dataset.online=String(Boolean(online));
   $('game-clock').textContent=clockText(m.clock);
@@ -986,24 +1183,107 @@ function updateHUD(projectedPlay) {
     $('game-status').hidden=!banner;
     status=banner;
   }
+  const pressureEl = $('pressure-vignette');
+  if (pressureEl) {
+    const pLevel = !replay && passReady && m.phase === 'live' ? Math.max(0, (m.play.qbPressure || 0) - 0.35) / 0.65 : 0;
+    pressureEl.style.opacity = pLevel > 0.02 ? String((pLevel * 0.78).toFixed(2)) : '0';
+  }
+  if (!replay && !onSideline && m.phase === 'live' && m.play.lastEvent && m.play.lastEventTime !== lastLiveEventStamp) {
+    lastLiveEventStamp = m.play.lastEventTime;
+    const ev = m.play.lastEvent;
+    if (/pump fake/i.test(ev)) sound('pump');
+    else if (/pass$/i.test(ev)) sound('throw');
+    else if (/catch/i.test(ev)) sound('catch');
+    else if (/juke|spin|truck|stiff|dive|slide|ankle|broken/i.test(ev)) sound('move');
+    else if (/big hit/i.test(ev)) {
+      sound('bighit');
+      showBroadcastBanner('BIG HIT!', '', m.teams[m.offense === 'home' ? 'away' : 'home'].primary);
+    } else if (/intercepted/i.test(ev)) {
+      sound('turnover');
+      showBroadcastBanner('INTERCEPTED!', '', m.teams[m.offense === 'home' ? 'away' : 'home'].primary);
+    } else if (/ankle breaker|spin cycle|trucked|spectacular catch/i.test(ev)) {
+      showBroadcastBanner(ev.toUpperCase(), '', m.teams[m.offense].primary);
+    }
+  }
   if (shownPhase!==m.phase) {
     shownPhase=m.phase;
     if (m.phase!=='presnap') presnapMenu='';
-    if (m.phase==='presnap') controls.clear();
+    if (m.phase==='presnap') { controls.clear(); lastLiveEventStamp = -1; }
     if (m.phase==='live'&&!m.returning&&!onSideline) sound('snap');
     if (m.phase==='dead'&&!onSideline) {
       const key=(m.log?.length||0)+'-'+m.playCount+'-'+m.message;
       if (lastEventKey!==key) {
-        sound(/touchdown|is good|safety/i.test(m.message)?'score':'tackle');
+        const msg = m.message || '';
+        const teamColor = m.teams[m.offense]?.primary || 'var(--accent)';
+        if (/touchdown|pick six/i.test(msg)) {
+          sound('score');
+          showBroadcastBanner(/pick six/i.test(msg) ? 'PICK SIX!' : 'TOUCHDOWN!', msg, teamColor);
+        } else if (/is good/i.test(msg)) {
+          sound('score');
+          showBroadcastBanner('IT IS GOOD!', msg, teamColor);
+        } else if (/safety/i.test(msg)) {
+          sound('score');
+          showBroadcastBanner('SAFETY!', msg, teamColor);
+        } else if (/interception|fumble/i.test(msg)) {
+          sound('turnover');
+          showBroadcastBanner(/fumble/i.test(msg) ? 'FUMBLE!' : 'TURNOVER!', msg, teamColor);
+        } else if (/sacked/i.test(msg)) {
+          sound('bighit');
+          sound('whistle');
+          showBroadcastBanner('SACK!', msg, m.teams[m.offense === 'home' ? 'away' : 'home']?.primary);
+        } else if (m.play.result?.bigHit) {
+          sound('bighit');
+          sound('whistle');
+          showBroadcastBanner('BIG HIT!', msg, m.teams[m.offense === 'home' ? 'away' : 'home']?.primary);
+        } else if (/first down/i.test(msg)) {
+          sound('firstdown');
+          showBroadcastBanner('FIRST DOWN', msg, teamColor);
+        } else {
+          sound(/incomplete|out of bounds/i.test(msg) ? 'whistle' : 'tackle');
+        }
+        setCommentary(buildCommentary(m, msg));
         lastEventKey=key;
       }
     }
   }
   renderPlayPanel();
   $('play-tools').hidden=m.phase!=='presnap'||!isOffense||paused||!!replay;
+  $('defense-tools').hidden=m.phase!=='presnap'||isOffense||paused||!!replay||onSideline;
+  $('game-replay').hidden=!(lastPlay?.length>1) || !!replay || m.phase==='live';
+  $('replay-bar').hidden=!replay;
   hotRoutesButton.hidden=!offenseById[m.offenseId]?.routes;
   hotRoutesButton.setAttribute('aria-expanded',String(presnapMenu==='hot'));
   $('play-audible').setAttribute('aria-expanded',String(presnapMenu==='audible'));
+  const currentPro = m.play.passPro || 'standard';
+  const proEntry = passProModes.find(([id]) => id === currentPro) || passProModes[0];
+  $('play-passpro').textContent = proEntry[1];
+  const defAdj = m.play.lastDefenseAdjustment || '';
+  for (const btn of $('defense-tools').querySelectorAll('[data-def-adj]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.defAdj === defAdj));
+  }
+  // Drive & Momentum HUD
+  const dm = $('drive-momentum');
+  if (dm) {
+    const showDm = !m.practice && m.phase !== 'final' && !inKick;
+    dm.hidden = !showDm;
+    if (showDm) {
+      const dr = m.drive || { plays: 0, yards: 0 };
+      const sumText = `${dr.plays}P · ${dr.yards >= 0 ? dr.yards : dr.yards} YDS`;
+      if ($('drive-summary').textContent !== sumText) $('drive-summary').textContent = sumText;
+      const mom = Math.max(-100, Math.min(100, m.momentum || 0));
+      const fill = $('momentum-fill');
+      const pct = Math.abs(mom) * 0.5;
+      fill.style.left = mom >= 0 ? '50%' : (50 - pct) + '%';
+      fill.style.width = pct + '%';
+      fill.style.background = mom >= 0 ? (m.teams.home?.primary || 'var(--lime)') : (m.teams.away?.primary || '#ff6b57');
+    }
+  }
+  if (m.phase === 'presnap' && (m.yard >= 80 || m.down === 3)) {
+    const preLine = buildCommentary(m, '');
+    if (preLine) setCommentary(preLine);
+  }
+  const crowdHeat = (Math.abs(m.momentum || 0) / 100) * 0.5 + (m.yard >= 80 ? 0.35 : 0) + (m.down >= 3 ? 0.15 : 0);
+  syncAmbientCrowd(activeView === 'game' && !paused && m.phase !== 'final', crowdHeat);
   const receivers=m.play.receivers;
   const openReceivers=passReady ? receivers.map(p=>m.play.defenders.every(d=>Math.hypot(p.x-d.x,p.z-d.z)>2.45)) : [];
   const adjusting=m.phase==='presnap'&&!!presnapMenu;
@@ -1040,7 +1320,13 @@ function updateHUD(projectedPlay) {
   identity.hidden=!selected||settings.playerLabels==='off'||m.phase==='final';
   if (selected && !identity.hidden) {
     const text=playerIdentity(selected);
-    if (identity.textContent!==text) identity.textContent=text;
+    const stam = Math.round(Math.max(0, Math.min(1, selected.stamina ?? 1)) * 100);
+    const stamColor = stam > 45 ? 'var(--lime)' : stam > 20 ? '#ffcf56' : '#ff5544';
+    const html = '<span class="cp-name">' + escapeHTML(text) + '</span><span class="cp-stamina"><i style="width:' + stam + '%;background:' + stamColor + '"></i></span>';
+    if (identity.dataset.sig !== text + '/' + stam) {
+      identity.dataset.sig = text + '/' + stam;
+      identity.innerHTML = html;
+    }
   }
   for (const p of receivers) {
     const element=labels[p.receiverIndex];
@@ -1117,8 +1403,8 @@ function playFrame(now) {
   lastFrame=now;
   if (activeView!=='game'||!match||!match.play) { accumulator=0; return; }
   if (replay) {
-    replay.time+=dt*21;
-    if (replay.time>=replay.frames.length+22) replay=null;
+    replay.time+=dt*28*(replay.speed || 0.75);
+    if (replay.time>=replay.frames.length+18) replay=null;
   } else if (!paused && isMyPlayerOnSideline(match)) {
     clearInput();
     accumulator=0;
@@ -1184,7 +1470,7 @@ function playFrame(now) {
   const visual=replay?replay.frames[Math.min(replay.frames.length-1,Math.floor(replay.time))]:
     online&&!online.host?online.playback(match,online.localInput||{},online.receivedAt,now,online.connection.direct()):match.play;
   try {
-    renderer?.render(visual,{camera:replay?'broadcast':currentCamera,replay:!!replay,home:match.teams.home,away:match.teams.away,firstDown:match.firstDown,quality:online?.reduceDetail?'low':settings.quality,showRoutes:!replay&&(settings.showRoutes||!!presnapMenu)&&match.phase==='presnap'&&match.userTeam===match.offense});
+    renderer?.render(visual,{camera:replay?(replay.camera||'broadcast'):currentCamera,replay:!!replay,home:match.teams.home,away:match.teams.away,score:match.score,weather:match.weather||settings.weather||'clear',firstDown:match.firstDown,quality:online?.reduceDetail?'low':settings.quality,showRoutes:!replay&&(settings.showRoutes||!!presnapMenu)&&match.phase==='presnap'&&match.userTeam===match.offense});
   } catch (error) {
     $('field-warning').textContent='The 3D view could not render.';
     $('field-warning').hidden=false;
@@ -1227,9 +1513,47 @@ document.addEventListener('change',event=>{
 $('myplayer-open').onclick=showMyPlayer;
 $('franchise-open').onclick=()=>showOffice('franchise');
 $('game-home').onclick=leaveMatch;
+const replayCameras = ['broadcast','action','all22','madden'];
+function startReplay() {
+  if (!lastPlay || lastPlay.length <= 1) return;
+  replay = { frames: lastPlay, time: 0, speed: 0.75, camera: 'broadcast' };
+  for (const b of $('replay-bar').querySelectorAll('[data-replay-speed]')) {
+    b.setAttribute('aria-pressed', String(Number(b.dataset.replaySpeed) === 0.75));
+  }
+}
+$('game-replay').onclick=startReplay;
+$('replay-exit').onclick=()=>{ replay=null; };
+$('replay-cam').onclick=()=>{
+  if (!replay) return;
+  replay.camera = replayCameras[(replayCameras.indexOf(replay.camera) + 1) % replayCameras.length];
+  toast('Replay: ' + cameraNames[replay.camera]);
+};
+$('replay-bar').addEventListener('click', event => {
+  const btn = event.target.closest('[data-replay-speed]');
+  if (!btn || !replay) return;
+  replay.speed = Number(btn.dataset.replaySpeed) || 0.75;
+  for (const b of $('replay-bar').querySelectorAll('[data-replay-speed]')) {
+    b.setAttribute('aria-pressed', String(b === btn));
+  }
+});
 $('game-camera').onclick=cycleCamera;
 $('game-pause').onclick=pauseMatch;
 $('play-flip').onclick=()=>{matchAction('flip');updateHUD();};
+$('play-motion').onclick=()=>{
+  if (matchAction('motion')) { sound('pump'); toast('Receiver in motion'); updateHUD(); }
+  else toast('No eligible motion receiver');
+};
+$('play-passpro').onclick=()=>{
+  const cur = match?.play?.passPro || 'standard';
+  const idx = (passProModes.findIndex(([id]) => id === cur) + 1) % passProModes.length;
+  const [nextId, label] = passProModes[idx];
+  if (matchAction('pass-pro', nextId)) { toast(label); updateHUD(); }
+};
+$('defense-tools').addEventListener('click', event => {
+  const btn = event.target.closest('[data-def-adj]');
+  if (!btn) return;
+  if (matchAction('def-adj', btn.dataset.defAdj)) { toast('Defense: ' + btn.textContent); updateHUD(); }
+});
 $('play-audible').onclick=()=>togglePresnapMenu('audible');
 hotRoutesButton.onclick=()=>togglePresnapMenu('hot');
 $('play-panel').addEventListener('click',event=>{
@@ -1292,6 +1616,8 @@ document.addEventListener('keydown',event=>{
     else pauseMatch();
   }
   if (event.key.toLowerCase()==='m' && !paused) matchAction('flip');
+  if (event.key.toLowerCase()==='o' && match.phase==='presnap' && match.offense===match.userTeam && !paused) $('play-motion').click();
+  if (event.key.toLowerCase()==='l' && match.phase==='presnap' && match.offense===match.userTeam && !paused) $('play-passpro').click();
   if (event.key.toLowerCase()==='p') cycleCamera();
   if (event.key==='Backspace' && match.phase==='presnap' && match.offense===match.userTeam && !paused) {
     event.preventDefault();

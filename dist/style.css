@@ -225,3 +225,44 @@ button:disabled{cursor:default;opacity:.47}
 .controlled-player{position:absolute;z-index:4;top:39px;left:10px;background:#101624ed;border-left:2px solid var(--lime);border-radius:3px;color:#f1ffc9;padding:4px 6px;font-size:.71rem;font-weight:850;pointer-events:none}
 @media(max-width:640px){.player-label{font-size:9px}.controlled-player{top:35px;left:7px}}
 .player-label-leader{position:absolute;top:0;left:0;height:1px;background:#dae7f58a;transform-origin:left}
+
+/* Madden-grade Broadcast TV Scorebug, Stamina Bar & Big-Play Overlays */
+.game-top{background:linear-gradient(180deg,#0f1726,#090e18);border-bottom:1px solid #354760;box-shadow:0 4px 20px #0008}
+.scorebug{background:linear-gradient(180deg,#1d293b,#121a28);border:1px solid #485b75;border-radius:6px;box-shadow:0 4px 18px #000a,inset 0 1px 0 #ffffff1f}
+.score-team{position:relative;gap:12px;padding:2px 10px;border-top:3px solid var(--team-color,#53677f);transition:background .2s ease}
+.score-team.has-ball{background:linear-gradient(180deg,color-mix(in srgb,var(--team-color,#c2ff5f) 22%,transparent),transparent)}
+.team-meta{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+#home-score .team-meta{align-items:flex-end}
+.to-pips{display:flex;gap:3px;font-style:normal}
+.to-pips b{display:block;width:9px;height:3px;border-radius:1px;background:#ffd257;box-shadow:0 0 4px #ffd25788;transition:opacity .2s}
+.to-pips b.spent{background:#3a4759;box-shadow:none;opacity:.45}
+.score-center{background:linear-gradient(180deg,#0a101b,#050911);border-inline:1px solid #2b384d;padding:0 11px}
+.game-context span{background:linear-gradient(180deg,#131d2ee8,#0b111de8);border:1px solid #475b75;box-shadow:0 2px 10px #0007;letter-spacing:.03em}
+.controlled-player{display:grid;gap:3px;min-width:118px;background:linear-gradient(90deg,#0e1624f0,#152236e0);border:1px solid #354860;border-left:3px solid var(--lime);box-shadow:0 3px 12px #0008;padding:5px 8px}
+.cp-name{display:block;white-space:nowrap}
+.cp-stamina{display:block;height:4px;background:#1e2b3d;border-radius:2px;overflow:hidden}
+.cp-stamina i{display:block;height:100%;border-radius:2px;transition:width .08s linear,background .15s}
+.pressure-vignette{position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 52%,#ff2d1a77 100%);transition:opacity .12s ease}
+.broadcast-banner{position:absolute;z-index:8;left:50%;top:22%;transform:translate(-50%,-10px) skewX(-8deg);pointer-events:none;text-align:center;padding:10px 28px;background:linear-gradient(135deg,#0b111ef2,#152238eb);border:1px solid #ffffff38;border-left:6px solid var(--banner-accent,var(--accent));border-right:6px solid var(--banner-accent,var(--accent));border-radius:4px;box-shadow:0 12px 36px #000c,0 0 28px color-mix(in srgb,var(--banner-accent,#ff6347) 45%,transparent);opacity:0}
+.broadcast-banner.is-active{animation:gdBannerIn 1.9s cubic-bezier(.16,1,.3,1) forwards}
+.broadcast-banner strong{display:block;transform:skewX(8deg);font:900 clamp(1.5rem,4vw,2.6rem)/1 var(--display);letter-spacing:.06em;text-transform:uppercase;color:#fff;text-shadow:0 2px 14px #000b}
+.broadcast-banner span{display:block;transform:skewX(8deg);margin-top:3px;font-size:.78rem;font-weight:800;letter-spacing:.04em;color:#d6e3f2}
+@keyframes gdBannerIn{0%{opacity:0;transform:translate(-50%,-14px) scale(.86) skewX(-8deg)}12%{opacity:1;transform:translate(-50%,0) scale(1.03) skewX(-8deg)}20%{opacity:1;transform:translate(-50%,0) scale(1) skewX(-8deg)}82%{opacity:1;transform:translate(-50%,0) scale(1) skewX(-8deg)}100%{opacity:0;transform:translate(-50%,-8px) scale(.97) skewX(-8deg)}}
+.rx-label{border:1.5px solid var(--route,#fbfff1);box-shadow:0 2px 12px #000b,0 0 8px color-mix(in srgb,var(--route,#fff) 45%,transparent);transition:transform .12s ease,background .12s ease}
+.rx-label.open-target{border-color:#aefb67;box-shadow:0 0 14px #aefb6799;transform:translate(-50%,-100%) scale(1.08)}
+.play-card{transition:transform .12s ease,background .12s ease,border-color .12s ease}
+.play-card:hover,.play-card:focus-visible{transform:translateY(-1px);box-shadow:0 4px 14px #0007}
+
+.drive-momentum{position:absolute;z-index:4;top:40px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:3px 10px;background:linear-gradient(180deg,#0f1828e6,#090f1be6);border:1px solid #3c4f69;border-radius:999px;font-size:.72rem;font-weight:800;letter-spacing:.04em;color:#dce8f7;box-shadow:0 3px 10px #0007;pointer-events:none}
+.momentum-track{position:relative;width:86px;height:6px;background:#1d2a3d;border-radius:3px;overflow:hidden;border:1px solid #32445d}
+.momentum-track::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:1px;background:#ffffff55}
+#momentum-fill{position:absolute;top:0;bottom:0;left:50%;width:0;border-radius:2px;transition:left .28s ease,width .28s ease,background .28s ease}
+.commentary-bar{position:absolute;z-index:4;left:50%;bottom:54px;transform:translateX(-50%);max-width:min(92vw,620px);padding:5px 14px;background:linear-gradient(90deg,#0a101be8,#142034eb,#0a101be8);border:1px solid #415570;border-left:3px solid var(--lime);border-radius:4px;font-size:.78rem;font-weight:700;color:#eef5ff;text-align:center;box-shadow:0 4px 16px #0009;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.defense-tools{flex-wrap:wrap;max-width:min(94vw,520px);justify-content:center}
+.defense-tools .mini-button[aria-pressed="true"]{background:#1e3552;border-color:var(--lime);color:#fff;box-shadow:0 0 10px #aefb6755}
+.replay-bar{position:absolute;z-index:7;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 12px;background:linear-gradient(180deg,#121c2ef2,#0a101cf2);border:1px solid #4a5f7d;border-radius:8px;box-shadow:0 6px 22px #000b}
+.replay-bar strong{font:800 .75rem/1 var(--display);letter-spacing:.08em;color:#ffcf56;margin-right:4px}
+.replay-bar button{padding:4px 9px;font-size:.74rem;font-weight:700;border-radius:4px;border:1px solid #465a75;background:#1a263a;color:#eaf2ff;cursor:pointer}
+.replay-bar button[aria-pressed="true"]{background:#ffcf56;color:#0a101b;border-color:#ffcf56}
+#game-replay{background:linear-gradient(180deg,#2a3b55,#182438);color:#ffcf56;border-color:#ffcf5680}
+@media (max-width:640px){.commentary-bar{bottom:86px;font-size:.70rem;padding:4px 10px}.drive-momentum{top:34px;font-size:.66rem}}

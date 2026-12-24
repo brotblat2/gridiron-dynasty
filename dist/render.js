@@ -169,6 +169,8 @@ const FRAG = (scenery = false, playerModel = false) => `
   precision highp float;
   uniform vec3 uEye;
   uniform float uWarmth;
+  uniform float uWeather;
+  uniform float uTime;
   varying vec3 vWorld, vNormal, vColor;
   varying float vMaterial;
   ${scenery ? sceneryCutawayShader : ''}
@@ -180,26 +182,59 @@ const FRAG = (scenery = false, playerModel = false) => `
       if (coversPlay(vWorld)) discard;
     }` : ''}
     vec3 n = normalize(vNormal + vec3(0.0, 0.0001, 0.0));
-    vec3 light = normalize(vec3(-0.55, 0.91, -0.38));
-    float shade = 0.57 + 0.49 * max(dot(n, light), 0.0);
-    vec3 c = vColor * shade;
+    vec3 viewDir = normalize(uEye - vWorld);
+    vec3 lightKey = normalize(vec3(-0.52, 0.92, -0.35));
+    vec3 lightFill = normalize(vec3(0.62, 0.78, 0.42));
+    float diffKey = max(dot(n, lightKey), 0.0);
+    float diffFill = max(dot(n, lightFill), 0.0);
+    float hemi = n.y * 0.5 + 0.5;
+    vec3 ambient = mix(vec3(0.28, 0.34, 0.30), vec3(0.42, 0.48, 0.56), hemi);
+    vec3 lighting = ambient + vec3(0.64, 0.65, 0.68) * diffKey + vec3(0.24, 0.28, 0.34) * diffFill;
+    float shade = 0.52 + 0.48 * diffKey + 0.14 * diffFill;
+    vec3 c = vColor * lighting;
     float distanceToEye = length(vWorld - uEye);
     if (material > 0.5 && material < 1.5) {
-      vec2 tile = floor(vWorld.xz * 50.0);
-      float fine = fract(sin(dot(tile, vec2(12.9898,78.233))) * 43758.5453);
-      float broad = 0.55 + 0.45 * sin(vWorld.x * 4.1 + sin(vWorld.z * 3.3)) * sin(vWorld.z * 4.2);
-      float visibleGrain = 1.0 - smoothstep(11.0, 54.0, distanceToEye);
-      c *= 0.96 + visibleGrain * (fine - 0.40) * 0.23 + broad * 0.055;
-      c += vec3(0.011, 0.017, 0.006) * (1.0 - smoothstep(13.0, 29.0, abs(vWorld.x)));
+      vec2 tile = floor(vWorld.xz * 56.0);
+      float fine = fract(sin(dot(tile, vec2(12.9898, 78.233))) * 43758.5453);
+      vec2 microTile = floor(vWorld.xz * 18.0);
+      float tuft = fract(sin(dot(microTile, vec2(39.346, 11.135))) * 24634.6345);
+      float broad = 0.55 + 0.45 * sin(vWorld.x * 3.7 + sin(vWorld.z * 2.9)) * sin(vWorld.z * 3.8);
+      float visibleGrain = 1.0 - smoothstep(12.0, 62.0, distanceToEye);
+      float hashWear = 1.0 - smoothstep(2.5, 9.5, abs(vWorld.x));
+      float fieldGlow = 1.0 - smoothstep(14.0, 34.0, abs(vWorld.x));
+      float floodPool = 0.94 + 0.10 * cos((vWorld.z - 50.0) * 0.055) * fieldGlow;
+      c *= (0.95 + visibleGrain * ((fine - 0.44) * 0.19 + (tuft - 0.5) * 0.07) + broad * 0.048) * floodPool;
+      c += vec3(0.015, 0.022, 0.008) * fieldGlow;
+      c = mix(c, c * vec3(1.03, 0.98, 0.93), hashWear * 0.18);
+      if (uWeather > 0.5 && uWeather < 1.5) {
+        vec3 hRain = normalize(lightKey + viewDir);
+        float wetSpec = pow(max(dot(n, hRain), 0.0), 24.0) * (0.20 + 0.12 * fieldGlow);
+        c = c * 0.84 + vec3(0.55, 0.68, 0.80) * wetSpec;
+      } else if (uWeather > 1.5 && uWeather < 2.5) {
+        float snowNoise = smoothstep(0.28, 0.82, fine * 0.55 + tuft * 0.45);
+        float snowCover = (0.36 + 0.24 * snowNoise) * (1.0 - hashWear * 0.22);
+        c = mix(c, vec3(0.84, 0.89, 0.94), snowCover);
+      } else if (uWeather > 2.5) {
+        c *= 0.86 + 0.24 * floodPool;
+      }
     }
-    if (material > 1.5 && material < 2.5) c = mix(c, vColor, 0.70);
+    if (material > 1.5 && material < 2.5) {
+      c = mix(c, vColor * 1.12, 0.78);
+    }
     if (material > 2.5 && material < 3.5) {
-      vec3 h = normalize(light + normalize(uEye - vWorld));
-      c += vec3(0.53, 0.67, 0.80) * 0.43 * pow(max(dot(n, h), 0.0), 25.0);
+      vec3 h1 = normalize(lightKey + viewDir);
+      vec3 h2 = normalize(lightFill + viewDir);
+      float spec1 = pow(max(dot(n, h1), 0.0), 42.0);
+      float spec2 = pow(max(dot(n, h2), 0.0), 28.0);
+      float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
+      c += vec3(0.86, 0.93, 1.0) * spec1 * 0.62 + vec3(0.60, 0.74, 0.92) * spec2 * 0.28;
+      c += vec3(0.28, 0.38, 0.50) * fresnel * 0.42;
     }
     if (material > 3.5 && material < 4.5) {
-      float rim = 1.0 - abs(dot(n, normalize(uEye - vWorld)));
-      c += vec3(0.13, 0.19, 0.23) * pow(rim, 3.0) * 0.70;
+      float rim = pow(1.0 - abs(dot(n, viewDir)), 2.6);
+      vec3 h1 = normalize(lightKey + viewDir);
+      float sheen = pow(max(dot(n, h1), 0.0), 12.0);
+      c += vec3(0.18, 0.24, 0.30) * rim * 0.78 + vec3(0.14, 0.16, 0.18) * sheen * 0.22;
     }
     if (material > 4.5 && material < 5.5) {
       vec3 fibers = floor(vWorld * vec3(96.0, 21.0, 96.0));
@@ -211,12 +246,20 @@ const FRAG = (scenery = false, playerModel = false) => `
       vec3 stripes = mix(vec3(${BEKISHE_STRIPE.join(', ')}), vColor, smoothstep(0.07, 0.17, edge));
       float strength = 1.0 - smoothstep(38.0, 78.0, distanceToEye);
       c = mix(vColor, stripes, strength * 0.88) * shade;
-      c += vec3(0.11, 0.08, 0.04) * pow(max(dot(n, light), 0.0), 9.0);
+      c += vec3(0.11, 0.08, 0.04) * pow(max(dot(n, lightKey), 0.0), 9.0);
     }` : ''}
     c *= mix(vec3(1.0), vec3(1.14, 1.02, 0.90), uWarmth);
     c += vec3(0.024, 0.014, 0.003) * uWarmth;
-    float fog = smoothstep(72.0, 243.0, distanceToEye) * 0.75;
-    c = mix(c, vec3(0.072, 0.111, 0.150), fog);
+    // Filmic broadcast contrast curve
+    c = clamp((c * (2.28 * c + 0.08)) / (c * (2.15 * c + 0.54) + 0.06), 0.0, 1.0);
+    float fogEnd = uWeather > 0.5 && uWeather < 2.5 ? 210.0 : 255.0;
+    float fog = smoothstep(74.0, fogEnd, distanceToEye) * (uWeather > 0.5 && uWeather < 2.5 ? 0.78 : 0.70);
+    vec3 fogColor = uWeather > 2.5 ? vec3(0.024, 0.038, 0.072)
+      : uWeather > 1.5 ? vec3(0.58, 0.65, 0.73)
+      : uWeather > 0.5 ? vec3(0.11, 0.15, 0.20)
+      : vec3(0.065, 0.105, 0.155);
+    if (uWeather > 2.5) c *= mix(vec3(0.76, 0.82, 0.94), vec3(1.06, 1.04, 1.00), diffKey);
+    c = mix(c, fogColor, fog);
     gl_FragColor = vec4(c, 1.0);
   }
 `;
@@ -231,11 +274,28 @@ const SKY_VERT = `
 const SKY_FRAG = `
   precision mediump float;
   uniform vec3 uHorizon, uZenith;
+  uniform float uWeather;
   varying vec2 vCoord;
   void main() {
-    float glow = 1.0 - min(1.0, length((vCoord - vec2(0.53, 0.12)) * vec2(0.8, 1.5)));
-    vec3 horizon = uHorizon + vec3(0.040, 0.077, 0.094) * glow;
-    gl_FragColor = vec4(mix(horizon, uZenith, smoothstep(0.0, 1.0, vCoord.y)), 1.0);
+    float glowCenter = pow(max(0.0, 1.0 - length((vCoord - vec2(0.50, 0.16)) * vec2(0.95, 1.7))), 1.6);
+    float lightLeft = pow(max(0.0, 1.0 - length((vCoord - vec2(0.22, 0.24)) * vec2(2.6, 2.2))), 2.2);
+    float lightRight = pow(max(0.0, 1.0 - length((vCoord - vec2(0.78, 0.24)) * vec2(2.6, 2.2))), 2.2);
+    vec3 baseH = uHorizon;
+    vec3 baseZ = uZenith * 0.92;
+    if (uWeather > 0.5 && uWeather < 1.5) {
+      baseH = mix(baseH, vec3(0.16, 0.21, 0.27), 0.62);
+      baseZ = mix(baseZ, vec3(0.07, 0.10, 0.14), 0.68);
+    } else if (uWeather > 1.5 && uWeather < 2.5) {
+      baseH = mix(baseH, vec3(0.58, 0.65, 0.74), 0.64);
+      baseZ = mix(baseZ, vec3(0.32, 0.40, 0.50), 0.58);
+    } else if (uWeather > 2.5) {
+      baseH = baseH * 0.32 + vec3(0.03, 0.05, 0.10);
+      baseZ = vec3(0.012, 0.020, 0.048);
+    }
+    float towerBoost = uWeather > 2.5 ? 1.85 : 1.0;
+    vec3 horizon = baseH + vec3(0.07, 0.12, 0.17) * glowCenter + vec3(0.12, 0.15, 0.20) * (lightLeft + lightRight) * towerBoost;
+    vec3 skyCol = mix(horizon, baseZ, smoothstep(0.02, 0.92, vCoord.y));
+    gl_FragColor = vec4(skyCol, 1.0);
   }
 `;
 
@@ -257,6 +317,7 @@ function compile(gl, vertexSource, fragmentSource, attributeNames) {
     horizon: gl.getUniformLocation(program, 'uHorizon'), zenith: gl.getUniformLocation(program, 'uZenith'),
     warmth: gl.getUniformLocation(program, 'uWarmth'), subjects: gl.getUniformLocation(program, 'uSubjects[0]'),
     roofCut: gl.getUniformLocation(program, 'uRoofCut'), crowd: gl.getUniformLocation(program, 'uCrowd'),
+    weather: gl.getUniformLocation(program, 'uWeather'), time: gl.getUniformLocation(program, 'uTime'),
   };
 }
 
@@ -285,6 +346,7 @@ const FONT = {
   U: ['11011','11011','11011','11011','01110'], V: ['11011','11011','11011','01110','00100'],
   W: ['11011','11011','11111','11111','01010'], X: ['11011','11011','01110','11011','11011'],
   Y: ['11011','11011','01110','00100','00100'], Z: ['11111','00011','00110','01100','11111'],
+  '-': ['000','000','111','000','000'],
 };
 const glyphCache = new Map();
 function glyphRectangles(text) {
@@ -712,6 +774,17 @@ function scenery(home, away, venue, palette, capture) {
     }
     cutaway = 0;
     slab(side * 6.2, .025, 50, 2.1, .26, logoShade);
+    // 2-yard conversion hash marks
+    slab(0, .020, side < 0 ? 2 : 98, 1.25, .14, WHITE, 2);
+  }
+  // Midfield team shield emblem at the 50-yard line
+  {
+    const midPrimary = color(home?.primary, palette.accent);
+    const midSecondary = color(home?.secondary, WHITE);
+    slab(0, .016, 50, 8.6, 5.4, tint(midPrimary, DARK, .22), 2);
+    slab(0, .018, 50, 7.8, 4.6, tint(midSecondary, WHITE, .25), 2);
+    slab(0, .020, 50, 7.1, 3.9, tint(midPrimary, DARK, .08), 2);
+    flatText((home?.abbr || 'GD').toUpperCase().slice(0, 3), 0, 50, .82, .72, tint(midSecondary, WHITE, .55), 0);
   }
   for (const z of [-11.1, 111.1]) {
     const post = [0.92, .73, .25];
@@ -977,7 +1050,19 @@ function cameraStep(state, target, now, aspect, mode, play, replay) {
   state.mode = mode;
   state.replay = replay;
   state.subjects = cameraSubjects(play);
-  state.view = frameSubjects(state.camera, aspect, state.subjects);
+  let cam = state.camera;
+  // Subtle impact shake on hard tackles / big hits and slight sprint FOV punch
+  const tackle = play.tackleContact;
+  if (tackle && !replay) {
+    const tAge = (play.elapsed || 0) - tackle.time;
+    if (tAge >= 0 && tAge < 0.24 && (tackle.strength || 0) > 0.35) {
+      const mag = (1 - tAge / 0.24) * (tackle.type === 'big-hit' ? 0.38 : 0.20) * tackle.strength;
+      const sx = Math.sin(now * 0.085) * mag;
+      const sy = Math.cos(now * 0.115) * mag * 0.75;
+      cam = { ...cam, eye: [cam.eye[0] + sx, cam.eye[1] + sy, cam.eye[2]], center: [cam.center[0] + sx * 0.5, cam.center[1] + sy * 0.4, cam.center[2]] };
+    }
+  }
+  state.view = frameSubjects(cam, aspect, state.subjects);
   return elapsed;
 }
 
@@ -1272,14 +1357,16 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
     const dirt = tint(venuePalette.lineOfScrimmage, [.92, .80, .61], .62);
     const grass = tint(venuePalette.lineOfScrimmage, [.11, .23, .12], .69);
     const spread = ease(impactAge / .58);
-    const bits = settings.quality === 'low' ? 5 : 11;
+    const bigHit = tackle.type === 'big-hit' || tackle.type === 'sack';
+    const bits = settings.quality === 'low' ? 6 : (bigHit ? 20 : 14);
     for (let index = 0; index < bits; index++) {
       const angle = tackle.angle + index * 2.39996;
-      const reach = (.22 + spread * (1.02 + (index % 5) * .28)) * (.6 + tackle.strength * .4);
-      const height = Math.sin(spread * Math.PI) * (.17 + index % 4 * .10);
-      const size = (.048 + index % 3 * .018) * intensity;
+      const reach = (.25 + spread * ((bigHit ? 1.45 : 1.08) + (index % 5) * .32)) * (.65 + tackle.strength * .45);
+      const height = Math.sin(spread * Math.PI) * ((bigHit ? .34 : .20) + index % 4 * .12);
+      const size = (.055 + index % 3 * .022) * intensity * (bigHit ? 1.25 : 1);
       const point = [tackle.x + Math.sin(angle) * reach, .048 + height, tackle.z + Math.cos(angle) * reach];
-      append(MODEL.round, point, [size * 1.35, size, size * .86], index % 3 ? grass : dirt, 0, BASIS);
+      const pelletColor = index % 5 === 0 ? WHITE : (index % 3 ? grass : dirt);
+      append(MODEL.round, point, [size * 1.35, size, size * .86], pelletColor, index % 5 === 0 ? 2 : 0, BASIS);
     }
   }
   if (!play.specialTeams && !play.isReturn) {
@@ -1405,10 +1492,39 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
     const shadow = [base[0] + .10 + y * .12, .025, base[2] + .12 + y * .13];
     append(MODEL.round, shadow, [.49 + y * .10, .007, .46 + stride * .20], [0.075, .16, .091], 0, BASIS);
     if (hero || targeted) {
-      const radius = hero ? .82 + Math.sin(time * 5.5) * .045 : .75;
+      const radius = hero ? .84 + Math.sin(time * 5.8) * .048 : .76;
       const ringY = targeted && !hero ? .040 : .048;
-      append(MODEL.ring, [p.x, ringY, p.z], [radius + .085, 1, radius + .085], [0.12, .19, .09], 2, BASIS);
-      append(MODEL.ring, [p.x, ringY + .006, p.z], [radius, 1, radius], hero ? LIME : GOLD, 2, BASIS);
+      const stam = p.stamina ?? 1;
+      const heroRingColor = stam > 0.45 ? LIME : stam > 0.20 ? GOLD : [1.0, 0.32, 0.24];
+      append(MODEL.ring, [p.x, ringY, p.z], [radius + .095, 1, radius + .095], [0.09, .14, .10], 2, BASIS);
+      append(MODEL.ring, [p.x, ringY + .006, p.z], [radius, 1, radius], hero ? heroRingColor : GOLD, 2, BASIS);
+      if (hero && p.action === 'sprint') {
+        append(MODEL.ring, [p.x, ringY + .004, p.z], [radius + .19, 1, radius + .19], tint(heroRingColor, WHITE, .35), 2, BASIS);
+      }
+    } else if ((p.rating || 0) >= 88 && !careerPlayer) {
+      append(MODEL.ring, [p.x, .036, p.z], [.66, 1, .66], tint(GOLD, [1.0, .42, .12], .32), 2, BASIS);
+    }
+    if (p.action === 'shed') {
+      const flare = .78 + Math.sin(time * 22) * .12;
+      append(MODEL.ring, [p.x, .054, p.z], [flare, 1, flare], AVATAR_BLUE, 2, BASIS);
+    }
+    if (hero && p.team !== play.offense && ball?.carrierId) {
+      const carrier = playersById.get(ball.carrierId);
+      if (carrier && Math.hypot(carrier.x - p.x, carrier.z - p.z) < 5.5) {
+        const pulse = 1.02 + Math.sin(time * 14) * .08;
+        append(MODEL.ring, [carrier.x, .052, carrier.z], [pulse, 1, pulse], [1.0, .28, .20], 2, BASIS);
+      }
+    }
+    if (!low && p.id === ball?.carrierId && ['sprint', 'juke', 'spin'].includes(p.action) && Math.hypot(p.vx || 0, p.vz || 0) > 4.2) {
+      const kickColor = tint(venuePalette.lineOfScrimmage, [.14, .26, .12], .72);
+      for (let k = 0; k < 3; k++) {
+        const phase = (time * 9 + k * 2.1) % 1;
+        const backX = p.x - Math.sin(p.facing || 0) * (.32 + phase * .65) + Math.cos((p.facing || 0) + k) * .14;
+        const backZ = p.z - Math.cos(p.facing || 0) * (.32 + phase * .65) - Math.sin((p.facing || 0) + k) * .14;
+        const lift = Math.sin(phase * Math.PI) * .24;
+        const sz = .046 * (1 - phase * .55);
+        append(MODEL.round, [backX, .04 + lift, backZ], [sz, sz, sz], kickColor, 0, BASIS);
+      }
     }
     if (careerPlayer) {
       append(MODEL.ring, [p.x, .068, p.z], [1.11, 1, 1.11], DARK, 2, BASIS);
@@ -1507,8 +1623,11 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
         limb(waist, hem, .192 * dimensions[0], .085, pColor.jersey, coatMaterial);
         part(MODEL.round, [side * .282, 1.44, -.002], [.132, .114, .154], pColor.jersey, coatMaterial);
       } else {
-        part(MODEL.round, [side * .294, 1.448, .008], [.164, .174, .208], pColor.jersey, coatMaterial);
-        part(MODEL.round, [side * .369, 1.389, .012], [.100, .096, .162], pColor.primary, 4);
+        part(MODEL.round, [side * .294, 1.448, .008], [.168, .178, .212], pColor.jersey, coatMaterial);
+        part(MODEL.round, [side * .369, 1.389, .012], [.104, .098, .164], pColor.primary, 4);
+        if (!low) {
+          part(MODEL.round, [side * .378, 1.425, .012], [.045, .036, .155], pColor.secondary, 2);
+        }
       }
       const hand = animation.arms?.[side === -1 ? 0 : 1] ??
         [side * .35, .98 + Math.max(0,-wave) * (p.action==='sprint' ? .32 : .22) * stride, .10 - wave * .42 * stride];
@@ -1546,7 +1665,18 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
     if (flying || !ball.carrierId) {
       const altitude = Math.max(0, ball.y || 0);
       append(MODEL.round, [ball.x + .15, .034, ball.z + .15], [.28 + altitude * .04, .007, .23 + altitude * .04], [0.073, .18, .10], 0, BASIS);
-      if (flying) append(MODEL.ring, [ball.x, .038, ball.z], [.49, 1, .49], [0.81, .72, .36], 2, BASIS);
+      if (flying) {
+        append(MODEL.ring, [ball.x, .038, ball.z], [.49, 1, .49], [0.81, .72, .36], 2, BASIS);
+        if (ball.flight?.kind === 'pass' && ball.flight.landing) {
+          const lx = ball.flight.landing.x;
+          const lz = ball.flight.landing.z;
+          const prog = clamp((ball.flight.elapsed || 0) / Math.max(0.1, ball.flight.duration || 1), 0, 1);
+          const outerR = 1.35;
+          const innerR = Math.max(0.22, outerR * (1 - prog * 0.82));
+          append(MODEL.ring, [lx, .042, lz], [outerR, 1, outerR], [0.18, 0.78, 1.0], 2, BASIS);
+          append(MODEL.ring, [lx, .048, lz], [innerR, 1, innerR], prog > 0.72 ? LIME : GOLD, 2, BASIS);
+        }
+      }
     }
     const from = state.lastBall;
     let forward = from && flying ? unit([ball.x - from.x, (ball.y || 0) - from.y, ball.z - from.z]) : [0, .10, 1];
@@ -1581,14 +1711,79 @@ function geometryFrame(play, settings, state, elapsed, now, append, venuePalette
           [state.view.right, state.view.front, state.view.up]);
       }
       const trail = state.ballTrail;
-      if (!from || Math.hypot(ball.x - from.x, ball.z - from.z) > .07) trail.unshift(body);
-      if (trail.length > 7) trail.length = 7;
-      for (let i = 2; i < trail.length; i++) {
-        const size = .043 * (1 - i / 8);
-        append(MODEL.round, trail[i], [size, size, size], tint([.94, .80, .53], [.34, .47, .38], i / 8), 2, BASIS);
+      if (!from || Math.hypot(ball.x - from.x, ball.z - from.z) > .06) trail.unshift(body);
+      if (trail.length > 10) trail.length = 10;
+      const trailHead = ball.flight?.throwType === 'bullet' ? [0.55, 0.96, 1.00]
+        : ball.flight?.throwType === 'lob' ? [0.42, 0.72, 1.00]
+        : [1.00, 0.84, 0.36];
+      for (let i = 1; i < trail.length; i++) {
+        const size = .052 * (1 - i / 11);
+        append(MODEL.round, trail[i], [size, size, size], tint(trailHead, [.28, .42, .48], i / 11), 2, BASIS);
       }
     } else state.ballTrail.length = 0;
     state.lastBall = { x: ball.x, y: ball.y || 0, z: ball.z };
+  }
+  if (touchdown && !low && play.phase === 'dead') {
+    const carrier = playersById.get(ball?.carrierId);
+    const cx = carrier?.x ?? ball?.x ?? 0;
+    const cz = carrier?.z ?? ball?.z ?? 100;
+    const confettiColors = [home.primary, home.secondary, GOLD, WHITE, LIME];
+    for (let i = 0; i < 28; i++) {
+      const a = i * 2.39996 + time * 0.8;
+      const spread = 1.1 + (i % 7) * 0.72 + visual.after * 2.4;
+      const h = Math.max(0.15, 2.8 + (i % 5) * 0.85 - visual.after * 1.9 + Math.sin(time * 5 + i) * 0.35);
+      const px = cx + Math.sin(a) * spread;
+      const pz = cz + Math.cos(a) * spread;
+      append(MODEL.box, [px, h, pz], [.11, .025, .07], confettiColors[i % confettiColors.length], 2, BASIS);
+    }
+  }
+  // Live 3D End-Zone Jumbotron Scoreboard
+  if (!low && settings.score && settings.home && settings.away) {
+    const awayTag = String(settings.away.abbr || 'AWY').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    const homeTag = String(settings.home.abbr || 'HME').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    const boardText = `${awayTag} ${settings.score.away ?? 0} - ${settings.score.home ?? 0} ${homeTag}`;
+    const gw = Math.min(.42, 31 / Math.max(1, boardText.length * 6));
+    for (const end of [-1, 1]) {
+      const z = 50 + end * 80 - end * 1.29;
+      for (const [dx, dy, w, h] of glyphRectangles(boardText)) {
+        append(MODEL.box, [(dx + w * .5) * gw * end, 15.65 - (dy + h * .5) * .36, z],
+          [w * gw * .5, h * .18, .08], GOLD, 2, BASIS);
+      }
+    }
+  }
+  // Dynamic 3D Weather Particles & Night Stadium Floodlight Beams
+  const weather = settings.weather || play.weather || 'clear';
+  if (!low && weather === 'rain' && state.camera) {
+    const [cx, , cz] = state.camera.center;
+    const dropColor = [0.68, 0.80, 0.92];
+    for (let i = 0; i < 42; i++) {
+      const seed = i * 17.31;
+      const rx = cx + (((Math.sin(seed) * 43758.5453) % 1) * 34);
+      const rz = cz + (((Math.cos(seed * 1.7) * 23421.631) % 1) * 34);
+      const fall = 16 - ((time * 18 + i * 1.37) % 16);
+      append(MODEL.box, [rx, fall, rz], [.016, .34, .016], dropColor, 2, BASIS);
+    }
+  } else if (!low && weather === 'snow' && state.camera) {
+    const [cx, , cz] = state.camera.center;
+    const flakeColor = [0.92, 0.96, 1.0];
+    for (let i = 0; i < 40; i++) {
+      const seed = i * 13.73;
+      const rx = cx + (((Math.sin(seed) * 43758.5453) % 1) * 36) + Math.sin(time * 1.9 + i) * 1.1;
+      const rz = cz + (((Math.cos(seed * 1.3) * 23421.631) % 1) * 36) + Math.cos(time * 1.5 + i) * .8;
+      const fall = 15 - ((time * 3.2 + i * 1.13) % 15);
+      append(MODEL.round, [rx, fall, rz], [.065, .065, .065], flakeColor, 2, BASIS);
+    }
+  } else if (!low && weather === 'night' && !venuePalette.warm) {
+    const beamColor = [0.76, 0.86, 0.98];
+    for (const sx of [-44, 44]) {
+      for (const sz of [4, 97, 118]) {
+        const dir = unit([-sx * 0.55, -18.5, (50 - sz) * 0.25]);
+        const right = unit(cross([0, 1, 0], dir));
+        const up = cross(dir, right);
+        const mid = [sx + dir[0] * 10, 19.2 + dir[1] * 10, sz + dir[2] * 10];
+        append(MODEL.box, mid, [.22, .22, 10.5], beamColor, 2, [right, up, dir]);
+      }
+    }
   }
 }
 
@@ -1606,7 +1801,7 @@ function meshRenderer(canvas, gl) {
   const subjectUniform = new Float32Array(9);
   const sky = compile(gl, SKY_VERT, SKY_FRAG, ['aPosition']);
   const skyBuffer = upload(gl, [-1, -1, 3, -1, -1, 3]);
-  const meshes = [cube(), ellipsoid(5, 8), annulus(), QUAD, cylinder(20)].map(data => ({ buffer: upload(gl, data), count: data.length / 6 }));
+  const meshes = [cube(), ellipsoid(10, 16), annulus(), QUAD, cylinder(24)].map(data => ({ buffer: upload(gl, data), count: data.length / 6 }));
   const simplified = ellipsoid(4, 6);
   const simpleMesh = { buffer: upload(gl, simplified), count: simplified.length / 6 };
   const dynamic = gl.createBuffer();
@@ -1614,6 +1809,8 @@ function meshRenderer(canvas, gl) {
   const groups = meshes.map(() => []);
   let staticCount = 0;
   let roofCut = false;
+  let weatherCode = 0;
+  let frameTime = 0;
   let stadiumPalette;
   const updateVenue = venueCache();
 
@@ -1624,6 +1821,8 @@ function meshRenderer(canvas, gl) {
     if (program.warmth) gl.uniform1f(program.warmth, stadiumPalette.warm ? 1 : 0);
     if (program.subjects) gl.uniform3fv(program.subjects, subjectUniform);
     if (program.roofCut) gl.uniform1f(program.roofCut, roofCut ? 1 : 0);
+    if (program.weather) gl.uniform1f(program.weather, weatherCode);
+    if (program.time) gl.uniform1f(program.time, frameTime);
   }
 
   function field(settings) {
@@ -1760,6 +1959,8 @@ function meshRenderer(canvas, gl) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       roofCut = stadiumPalette.warm && cutBobovRoof(state.view.eye, state.subjects);
+      weatherCode = ({ clear: 0, rain: 1, snow: 2, night: 3 })[settings.weather || play.weather || 'clear'] ?? 0;
+      frameTime = now / 1000;
       subjectUniform.fill(-1);
       for (let i = 0; i < state.subjects.length; i++) subjectUniform.set(state.subjects[i], i * 3);
       drawScenery(state.view);

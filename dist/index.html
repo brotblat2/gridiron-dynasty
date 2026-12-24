@@ -45,25 +45,31 @@
   <div class="game-top">
     <button class="brand game-brand" id="game-home" aria-label="Leave match"><span class="brand-mark" aria-hidden="true">GD</span></button>
     <div id="scorebug" class="scorebug" aria-label="Game score">
-      <div class="score-team" id="away-score"><strong></strong><span>0</span></div>
+      <div class="score-team" id="away-score"><div class="team-meta"><strong></strong><i class="to-pips" aria-hidden="true"><b></b><b></b><b></b></i></div><span>0</span></div>
       <div class="score-center"><strong id="game-clock">1:30</strong><span id="game-quarter">Q1</span></div>
-      <div class="score-team" id="home-score"><span>0</span><strong></strong></div>
+      <div class="score-team" id="home-score"><span>0</span><div class="team-meta"><strong></strong><i class="to-pips" aria-hidden="true"><b></b><b></b><b></b></i></div></div>
     </div>
-    <div class="game-tools"><button id="game-camera" aria-label="Change camera">CAM</button><button id="game-pause" aria-label="Pause match">II</button></div>
+    <div class="game-tools"><button id="game-replay" aria-label="Instant replay" hidden>RPL</button><button id="game-camera" aria-label="Change camera">CAM</button><button id="game-pause" aria-label="Pause match">II</button></div>
   </div>
   <div id="field-wrap" class="field-wrap">
     <canvas id="field" aria-label="Three-dimensional football field"></canvas>
     <span id="venue-label" class="venue-label"></span>
     <span id="career-on-field" class="career-on-field" hidden></span>
     <span id="online-status" class="online-status" role="status" hidden></span>
+    <div id="pressure-vignette" class="pressure-vignette" aria-hidden="true"></div>
     <div id="game-context" class="game-context" aria-live="polite"></div>
+    <div id="drive-momentum" class="drive-momentum" hidden><span id="drive-summary">0P · 0 YDS</span><div class="momentum-track" aria-label="Team momentum"><i id="momentum-fill"></i></div></div>
     <div id="game-status" class="game-status" role="status" hidden></div>
+    <div id="broadcast-banner" class="broadcast-banner" aria-live="polite" hidden></div>
     <div id="player-labels" class="player-labels" aria-hidden="true"></div>
     <div id="controlled-player" class="controlled-player" hidden></div>
     <div id="rx-labels" class="rx-labels"></div>
     <div id="input-host" class="input-host"></div>
     <div id="kick-meter" class="kick-meter" hidden></div>
-    <div id="play-tools" class="play-tools" hidden><button id="play-audible" class="mini-button">Audible</button><button id="play-flip" class="mini-button">Flip play</button></div>
+    <div id="play-tools" class="play-tools" hidden><button id="play-audible" class="mini-button">Audible</button><button id="play-flip" class="mini-button">Flip play</button><button id="play-motion" class="mini-button" aria-keyshortcuts="O">Motion</button><button id="play-passpro" class="mini-button" aria-keyshortcuts="L">Pass Pro</button></div>
+    <div id="defense-tools" class="play-tools defense-tools" hidden><button type="button" class="mini-button" data-def-adj="pinch-dl">Pinch DL</button><button type="button" class="mini-button" data-def-adj="spread-dl">Spread DL</button><button type="button" class="mini-button" data-def-adj="press">Press</button><button type="button" class="mini-button" data-def-adj="cushion">Cushion</button><button type="button" class="mini-button" data-def-adj="show-blitz">Show Blitz</button><button type="button" class="mini-button" data-def-adj="qb-spy">QB Spy</button></div>
+    <div id="replay-bar" class="replay-bar" hidden><strong>INSTANT REPLAY</strong><button type="button" data-replay-speed="0.35">0.35x</button><button type="button" data-replay-speed="0.75" aria-pressed="true">0.75x</button><button type="button" data-replay-speed="1">1x</button><button type="button" id="replay-cam">Angle</button><button type="button" id="replay-exit">Exit</button></div>
+    <div id="commentary-bar" class="commentary-bar" aria-live="polite" hidden></div>
     <div id="game-hint" class="game-hint control-guide"></div>
     <div id="field-warning" class="field-warning" hidden></div>
   </div>
